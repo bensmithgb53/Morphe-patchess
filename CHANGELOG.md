@@ -1,3 +1,9 @@
+## [1.2.1](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.2.0...v1.2.1) (2026-12-07)
+
+### 🐛 Bug Fixes
+
+* sequential IPTV-safe probing and generation-safe Favorites re-entry ([af5db82](https://github.com/bensmithgb53/Morphe-patchess/commit/af5db827393283c457d40fb4741c109bc0c31b29))
+
 ## [1.2.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.1.0...v1.2.0) (2026-12-07)
 
 ### ✨ New Features
