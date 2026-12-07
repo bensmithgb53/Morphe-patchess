@@ -65,11 +65,13 @@ public final class QuickIptvSearchChecker {
 
     private static volatile boolean bgScanLogged = false;
     private static volatile boolean playStoreBypassLogged = false;
+    private static volatile boolean clearCacheOnNewPass = false;
 
     private QuickIptvSearchChecker() {
     }
 
     public static void logBackgroundScanBlocked() {
+        clearCacheOnNewPass = true;
         if (!bgScanLogged) {
             bgScanLogged = true;
             Log.i(TAG, "Blocked full-playlist background scan (x30.f)");
@@ -84,6 +86,7 @@ public final class QuickIptvSearchChecker {
     }
 
     public static HashMap<Object, Object> clearPersistentStore(Object rj1Obj) {
+        clearCacheOnNewPass = true;
         deleteStoreFiles(rj1Obj);
         Log.i(TAG, "Cleared persisted health store on startup (rj1.d)");
         return new HashMap<>();
@@ -113,8 +116,13 @@ public final class QuickIptvSearchChecker {
                     long gen = GENERATION.incrementAndGet();
                     activeModeKey = "";
                     queuedForGeneration.clear();
-                    Log.i(TAG, "Search/Favorites exited -> gen=" + gen + ", cancelling active checks and clearing cache");
-                    clearAllHealthState(x30Obj, true);
+                    Log.i(TAG, "Search/Favorites exited -> gen=" + gen + ", cancelling active checks");
+                    if (clearCacheOnNewPass) {
+                        clearAllHealthState(x30Obj, true);
+                    } else {
+                        clearCheckingSet(x30Obj);
+                        triggerUiRefresh(x30Obj);
+                    }
                 }
             }
             return;
@@ -134,7 +142,11 @@ public final class QuickIptvSearchChecker {
                 queuedForGeneration.clear();
                 Log.i(TAG, "New " + modeLabel + " view query=\"" + query + "\" gen=" + gen
                     + " matchingRows=" + (filteredChannels == null ? 0 : filteredChannels.size()));
-                clearAllHealthState(x30Obj, false);
+                if (clearCacheOnNewPass) {
+                    clearAllHealthState(x30Obj, false);
+                } else {
+                    clearCheckingSet(x30Obj);
+                }
             } else {
                 gen = GENERATION.get();
             }
@@ -348,6 +360,17 @@ public final class QuickIptvSearchChecker {
             return val instanceof String ? (String) val : null;
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    private static void clearCheckingSet(Object x30Obj) {
+        try {
+            Field fField = x30Obj.getClass().getField("f");
+            Object fObj = fField.get(x30Obj);
+            if (fObj instanceof Set) {
+                ((Set<?>) fObj).clear();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
