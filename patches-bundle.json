@@ -1,7 +1,7 @@
 {
-  "created_at": "",
-  "description": "",
-  "download_url": "",
+  "created_at": "2026-12-07T00:13:39",
+  "description": "## [1.1.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.0.0...v1.1.0) (2026-12-07)\n\n### ✨ New Features\n\n* Quick IPTV 2.4 search-only stream health check patch ([2b36663](https://github.com/bensmithgb53/Morphe-patchess/commit/2b36663676601c02b0637b4e37cd143ce9f30ec3))",
+  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.1.0/patches-1.1.0.mpp",
   "signature_download_url": "",
-  "version": ""
+  "version": "1.1.0"
 }
