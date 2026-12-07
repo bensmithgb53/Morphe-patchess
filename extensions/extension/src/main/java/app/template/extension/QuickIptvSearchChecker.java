@@ -1,5 +1,6 @@
 package app.template.extension;
 
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.io.File;
@@ -19,23 +20,36 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 @SuppressWarnings("unused")
 public final class QuickIptvSearchChecker {
 
     private static final String TAG = "QuickIptvMorphe";
-    private static final int CONNECT_TIMEOUT_MS = 10000;
-    private static final int READ_TIMEOUT_MS = 10000;
+    private static final int CONNECT_TIMEOUT_MS = 4500;
+    private static final int READ_TIMEOUT_MS = 5000;
+    private static final int RETRY_CONNECT_TIMEOUT_MS = 7000;
+    private static final int RETRY_READ_TIMEOUT_MS = 7000;
     private static final int MAX_REDIRECTS = 6;
-    private static final long STAGGER_DELAY_MS = 250L;
-    private static final long RETRY_DELAY_MS = 600L;
+    private static final long RETRY_DELAY_MS = 350L;
     private static final String USER_AGENT = "QuickIPTVPlayer/1.0";
 
     private static final AtomicLong GENERATION = new AtomicLong(0L);
     private static final Object STATE_LOCK = new Object();
     private static volatile String activeModeKey = "";
     private static final Set<String> queuedForGeneration = Collections.synchronizedSet(new HashSet<String>());
+
+    private static final class BatchStats {
+        final long startMs = SystemClock.elapsedRealtime();
+        final AtomicInteger remaining;
+        final AtomicInteger readyCount = new AtomicInteger(0);
+        final AtomicInteger failedCount = new AtomicInteger(0);
+
+        BatchStats(int total) {
+            this.remaining = new AtomicInteger(total);
+        }
+    }
 
     // Single sequential worker prevents tripping IPTV 1-2 connection account limits.
     private static final ExecutorService POOL = Executors.newSingleThreadExecutor(
@@ -50,6 +64,7 @@ public final class QuickIptvSearchChecker {
     );
 
     private static volatile boolean bgScanLogged = false;
+    private static volatile boolean playStoreBypassLogged = false;
 
     private QuickIptvSearchChecker() {
     }
@@ -58,6 +73,13 @@ public final class QuickIptvSearchChecker {
         if (!bgScanLogged) {
             bgScanLogged = true;
             Log.i(TAG, "Blocked full-playlist background scan (x30.f)");
+        }
+    }
+
+    public static void logPlayStoreBypass() {
+        if (!playStoreBypassLogged) {
+            playStoreBypassLogged = true;
+            Log.i(TAG, "Bypassed PairIP Play Store check (LicenseClient.checkLicense)");
         }
     }
 
@@ -145,40 +167,40 @@ public final class QuickIptvSearchChecker {
         }
 
         triggerUiRefresh(x30Obj);
+        final BatchStats stats = new BatchStats(urlsToCheck.size());
         Log.i(TAG, "Queued " + urlsToCheck.size() + " sequential " + modeLabel
-            + " checks (stagger=" + STAGGER_DELAY_MS + "ms, gen=" + gen + ")");
+            + " checks (gen=" + gen + ")");
 
         for (final String url : urlsToCheck) {
             POOL.execute(new Runnable() {
                 @Override
                 public void run() {
-                    checkSingleStream(x30Obj, url, gen);
+                    checkSingleStream(x30Obj, url, gen, stats);
                 }
             });
         }
     }
 
-    private static void checkSingleStream(Object x30Obj, String url, long gen) {
+    private static void checkSingleStream(Object x30Obj, String url, long gen, BatchStats stats) {
         if (GENERATION.get() != gen) {
             Log.d(TAG, "Skipped queued check (stale gen=" + gen + ", current=" + GENERATION.get() + "): " + url);
             return;
         }
 
-        Log.d(TAG, "Check start [gen=" + gen + "]: " + url);
-        ProbeResult result = probeStream(url, gen);
+        long startMs = SystemClock.elapsedRealtime();
+        ProbeResult result = probeStream(url, gen, CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS);
 
         if (!result.ready && result.retryable && GENERATION.get() == gen) {
             Log.i(TAG, "Retrying once after " + RETRY_DELAY_MS + "ms [gen=" + gen + "] ("
                 + result.detail + ") url=" + url);
             sleepQuietly(RETRY_DELAY_MS);
             if (GENERATION.get() == gen) {
-                result = probeStream(url, gen);
+                result = probeStream(url, gen, RETRY_CONNECT_TIMEOUT_MS, RETRY_READ_TIMEOUT_MS);
             }
         }
 
         synchronized (STATE_LOCK) {
             if (GENERATION.get() != gen) {
-                // Never mutate x30.f for a stale generation: the active generation owns x30.f.
                 Log.d(TAG, "Check ignored (stale gen=" + gen + ", current=" + GENERATION.get() + "): " + url);
                 return;
             }
@@ -186,12 +208,20 @@ public final class QuickIptvSearchChecker {
             setStreamResult(x30Obj, url, result.ready);
         }
 
-        Log.i(TAG, "Check finished [gen=" + gen + "] status="
+        long elapsedMs = SystemClock.elapsedRealtime() - startMs;
+        if (result.ready) {
+            stats.readyCount.incrementAndGet();
+        } else {
+            stats.failedCount.incrementAndGet();
+        }
+        Log.i(TAG, "Check finished [gen=" + gen + "] " + elapsedMs + "ms status="
             + (result.ready ? "Stream ready" : "Check failed")
             + " (" + result.detail + ") url=" + url);
 
-        if (GENERATION.get() == gen) {
-            sleepQuietly(STAGGER_DELAY_MS);
+        if (stats.remaining.decrementAndGet() == 0 && GENERATION.get() == gen) {
+            long totalMs = SystemClock.elapsedRealtime() - stats.startMs;
+            Log.i(TAG, "Batch finished [gen=" + gen + "] total=" + totalMs + "ms (ready="
+                + stats.readyCount.get() + ", failed=" + stats.failedCount.get() + ")");
         }
     }
 
@@ -215,7 +245,7 @@ public final class QuickIptvSearchChecker {
         }
     }
 
-    private static ProbeResult probeStream(String initialUrl, long gen) {
+    private static ProbeResult probeStream(String initialUrl, long gen, int connectMs, int readMs) {
         if (!initialUrl.startsWith("http://") && !initialUrl.startsWith("https://")) {
             return new ProbeResult(false, false, "unsupported scheme");
         }
@@ -232,8 +262,8 @@ public final class QuickIptvSearchChecker {
                 URL url = new URL(currentUrl);
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
-                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(READ_TIMEOUT_MS);
+                conn.setConnectTimeout(connectMs);
+                conn.setReadTimeout(readMs);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestProperty("User-Agent", USER_AGENT);
                 conn.setRequestProperty("Accept", "*/*");

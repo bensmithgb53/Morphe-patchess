@@ -47,5 +47,14 @@ val quickIptvSearchHealthPatch = patch(
                 invoke-static {v0, v4, v5, v9}, $EXTENSION_CLASS->onSearchOrFavoritesFiltered(Ljava/lang/Object;Ljava/lang/String;ZLjava/util/List;)V
             """
         )
+
+        // 4. Bypass PairIP Play Store / sideload check in LicenseClient.checkLicense(Context)
+        PairipLicenseCheckFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static {}, $EXTENSION_CLASS->logPlayStoreBypass()V
+                return-void
+            """
+        )
     }
 }
