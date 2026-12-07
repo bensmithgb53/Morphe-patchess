@@ -9,7 +9,12 @@ private const val EXTENSION_CLASS = "Lapp/template/extension/QuickIptvSearchChec
 @Suppress("unused")
 val quickIptvSearchHealthPatch = patch(
     name = "Quick IPTV Search-Only Health Check",
-    description = "Disables full-playlist background scanning, clears persisted health cache on startup/search, and checks only matching search results.",
+    description = "Includes: " +
+        "(1) Disables automatic full-playlist background scanning on startup; " +
+        "(2) Clears stale cached health results on startup and before fresh Search/Favorites passes; " +
+        "(3) Automatically checks matching channels when searching or opening Favorites; " +
+        "(4) Uses sequential, rate-safe checks with retry and generation tracking so playable streams aren't falsely marked failed and rows don't get stuck on \"Not checked yet\"; " +
+        "(5) Bypasses the Play Store startup prompt.",
     default = true
 ) {
     compatibleWith(COMPATIBILITY_QUICK_IPTV)
