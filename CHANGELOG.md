@@ -1,3 +1,9 @@
+## [1.3.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.2.2...v1.3.0) (2026-12-07)
+
+### ✨ New Features
+
+* speed up channel probing and bypass PairIP Play Store check ([7056fd1](https://github.com/bensmithgb53/Morphe-patchess/commit/7056fd17f2a375a329f4613c43dcf1e83da87328))
+
 ## [1.2.1](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.2.0...v1.2.1) (2026-12-07)
 
 ### 🐛 Bug Fixes
