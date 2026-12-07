@@ -19,17 +19,17 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 @SuppressWarnings("unused")
 public final class QuickIptvSearchChecker {
 
     private static final String TAG = "QuickIptvMorphe";
-    private static final int WORKER_THREADS = 4;
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 10000;
     private static final int MAX_REDIRECTS = 6;
+    private static final long STAGGER_DELAY_MS = 250L;
+    private static final long RETRY_DELAY_MS = 600L;
     private static final String USER_AGENT = "QuickIPTVPlayer/1.0";
 
     private static final AtomicLong GENERATION = new AtomicLong(0L);
@@ -37,14 +37,12 @@ public final class QuickIptvSearchChecker {
     private static volatile String activeModeKey = "";
     private static final Set<String> queuedForGeneration = Collections.synchronizedSet(new HashSet<String>());
 
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(
-        WORKER_THREADS,
+    // Single sequential worker prevents tripping IPTV 1-2 connection account limits.
+    private static final ExecutorService POOL = Executors.newSingleThreadExecutor(
         new ThreadFactory() {
-            private final AtomicInteger count = new AtomicInteger(1);
-
             @Override
             public Thread newThread(Runnable r) {
-                Thread t = new Thread(r, "QuickIptvHealth-" + count.getAndIncrement());
+                Thread t = new Thread(r, "QuickIptvHealth-Worker");
                 t.setDaemon(true);
                 return t;
             }
@@ -133,6 +131,10 @@ public final class QuickIptvSearchChecker {
                     }
                 }
             }
+
+            if (!urlsToCheck.isEmpty()) {
+                markChecking(x30Obj, urlsToCheck);
+            }
         }
 
         if (urlsToCheck.isEmpty()) {
@@ -142,9 +144,9 @@ public final class QuickIptvSearchChecker {
             return;
         }
 
-        markChecking(x30Obj, urlsToCheck);
         triggerUiRefresh(x30Obj);
-        Log.i(TAG, "Queued " + urlsToCheck.size() + " " + modeLabel + " stream checks (gen=" + gen + ")");
+        Log.i(TAG, "Queued " + urlsToCheck.size() + " sequential " + modeLabel
+            + " checks (stagger=" + STAGGER_DELAY_MS + "ms, gen=" + gen + ")");
 
         for (final String url : urlsToCheck) {
             POOL.execute(new Runnable() {
@@ -158,45 +160,70 @@ public final class QuickIptvSearchChecker {
 
     private static void checkSingleStream(Object x30Obj, String url, long gen) {
         if (GENERATION.get() != gen) {
-            removeFromChecking(x30Obj, url);
+            Log.d(TAG, "Skipped queued check (stale gen=" + gen + ", current=" + GENERATION.get() + "): " + url);
             return;
         }
 
         Log.d(TAG, "Check start [gen=" + gen + "]: " + url);
         ProbeResult result = probeStream(url, gen);
 
-        if (GENERATION.get() != gen) {
-            removeFromChecking(x30Obj, url);
-            Log.d(TAG, "Check ignored (stale gen=" + gen + ", current=" + GENERATION.get() + "): " + url);
-            return;
+        if (!result.ready && result.retryable && GENERATION.get() == gen) {
+            Log.i(TAG, "Retrying once after " + RETRY_DELAY_MS + "ms [gen=" + gen + "] ("
+                + result.detail + ") url=" + url);
+            sleepQuietly(RETRY_DELAY_MS);
+            if (GENERATION.get() == gen) {
+                result = probeStream(url, gen);
+            }
         }
 
-        removeFromChecking(x30Obj, url);
-        setStreamResult(x30Obj, url, result.ready);
+        synchronized (STATE_LOCK) {
+            if (GENERATION.get() != gen) {
+                // Never mutate x30.f for a stale generation: the active generation owns x30.f.
+                Log.d(TAG, "Check ignored (stale gen=" + gen + ", current=" + GENERATION.get() + "): " + url);
+                return;
+            }
+            removeFromChecking(x30Obj, url);
+            setStreamResult(x30Obj, url, result.ready);
+        }
+
         Log.i(TAG, "Check finished [gen=" + gen + "] status="
             + (result.ready ? "Stream ready" : "Check failed")
             + " (" + result.detail + ") url=" + url);
+
+        if (GENERATION.get() == gen) {
+            sleepQuietly(STAGGER_DELAY_MS);
+        }
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static final class ProbeResult {
         final boolean ready;
+        final boolean retryable;
         final String detail;
 
-        ProbeResult(boolean ready, String detail) {
+        ProbeResult(boolean ready, boolean retryable, String detail) {
             this.ready = ready;
+            this.retryable = retryable;
             this.detail = detail;
         }
     }
 
     private static ProbeResult probeStream(String initialUrl, long gen) {
         if (!initialUrl.startsWith("http://") && !initialUrl.startsWith("https://")) {
-            return new ProbeResult(false, "unsupported scheme");
+            return new ProbeResult(false, false, "unsupported scheme");
         }
 
         String currentUrl = initialUrl;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (GENERATION.get() != gen) {
-                return new ProbeResult(false, "cancelled");
+                return new ProbeResult(false, false, "cancelled");
             }
 
             HttpURLConnection conn = null;
@@ -220,7 +247,7 @@ public final class QuickIptvSearchChecker {
                     || code == 308) {
                     String location = conn.getHeaderField("Location");
                     if (location == null || location.isEmpty()) {
-                        return new ProbeResult(false, "HTTP " + code + " without Location");
+                        return new ProbeResult(false, false, "HTTP " + code + " without Location");
                     }
                     URL nextUrl = new URL(url, location);
                     currentUrl = nextUrl.toString();
@@ -229,21 +256,22 @@ public final class QuickIptvSearchChecker {
                 }
 
                 if (code < 200 || code >= 300) {
-                    return new ProbeResult(false, "HTTP " + code);
+                    boolean retryable = (code == 403 || code == 429 || code == 502 || code == 503);
+                    return new ProbeResult(false, retryable, "HTTP " + code);
                 }
 
                 in = conn.getInputStream();
                 if (in == null) {
-                    return new ProbeResult(false, "HTTP " + code + " null stream");
+                    return new ProbeResult(false, true, "HTTP " + code + " null stream");
                 }
                 byte[] buf = new byte[512];
                 int read = in.read(buf);
                 if (read > 0) {
-                    return new ProbeResult(true, "HTTP " + code + " bytes=" + read);
+                    return new ProbeResult(true, false, "HTTP " + code + " bytes=" + read);
                 }
-                return new ProbeResult(false, "HTTP " + code + " EOF");
+                return new ProbeResult(false, true, "HTTP " + code + " EOF");
             } catch (Throwable t) {
-                return new ProbeResult(false, t.getClass().getSimpleName() + ": " + t.getMessage());
+                return new ProbeResult(false, true, t.getClass().getSimpleName() + ": " + t.getMessage());
             } finally {
                 if (in != null) {
                     try {
@@ -259,7 +287,7 @@ public final class QuickIptvSearchChecker {
                 }
             }
         }
-        return new ProbeResult(false, "too many redirects");
+        return new ProbeResult(false, false, "too many redirects");
     }
 
     private static Object resolveHealthManager(Object d63Obj) {
