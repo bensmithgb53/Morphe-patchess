@@ -6,6 +6,18 @@ import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.SupportedAbi
 
 object Constants {
+    val COMPATIBILITY_QUICK_IPTV = Compatibility(
+        name = "Quick IPTV Player",
+        packageName = "com.pappuraj.quickiptvplayer",
+        apkFileType = ApkFileType.XAPK,
+        appIconColor = 0x1E88E5,
+        targets = listOf(
+            AppTarget(
+                version = "2.4"
+            )
+        )
+    )
+
     val COMPATIBILITY_EXAMPLE = Compatibility(
         name = "XYZ app", // App name as it appears in the Android launcher.
         packageName = "com.example.app",
