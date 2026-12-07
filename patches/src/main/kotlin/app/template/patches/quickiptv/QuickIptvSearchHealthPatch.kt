@@ -36,7 +36,7 @@ val quickIptvSearchHealthPatch = patch(
             """
         )
 
-        // 3. Hook filtered search output in Ld63;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+        // 3. Hook filtered search / favorites output in Ld63;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
         //    Right after Ly30;-><init>(...)V and `move-object v3, v12`, before `return-object v3`.
         val resultInitIndex = SearchFilterCombineFingerprint.instructionMatches.last().index
         val insertIndex = resultInitIndex + 2
@@ -44,7 +44,7 @@ val quickIptvSearchHealthPatch = patch(
             insertIndex,
             """
                 move-object/from16 v0, p0
-                invoke-static {v0, v4, v9}, $EXTENSION_CLASS->onSearchFiltered(Ljava/lang/Object;Ljava/lang/String;Ljava/util/List;)V
+                invoke-static {v0, v4, v5, v9}, $EXTENSION_CLASS->onSearchOrFavoritesFiltered(Ljava/lang/Object;Ljava/lang/String;ZLjava/util/List;)V
             """
         )
     }

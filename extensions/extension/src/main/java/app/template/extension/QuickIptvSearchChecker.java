@@ -27,13 +27,14 @@ public final class QuickIptvSearchChecker {
 
     private static final String TAG = "QuickIptvMorphe";
     private static final int WORKER_THREADS = 4;
-    private static final int CONNECT_TIMEOUT_MS = 6000;
-    private static final int READ_TIMEOUT_MS = 6000;
+    private static final int CONNECT_TIMEOUT_MS = 10000;
+    private static final int READ_TIMEOUT_MS = 10000;
+    private static final int MAX_REDIRECTS = 6;
     private static final String USER_AGENT = "QuickIPTVPlayer/1.0";
 
     private static final AtomicLong GENERATION = new AtomicLong(0L);
     private static final Object STATE_LOCK = new Object();
-    private static volatile String activeQuery = "";
+    private static volatile String activeModeKey = "";
     private static final Set<String> queuedForGeneration = Collections.synchronizedSet(new HashSet<String>());
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(
@@ -69,6 +70,15 @@ public final class QuickIptvSearchChecker {
     }
 
     public static void onSearchFiltered(Object d63Obj, String rawQuery, List<?> filteredChannels) {
+        onSearchOrFavoritesFiltered(d63Obj, rawQuery, false, filteredChannels);
+    }
+
+    public static void onSearchOrFavoritesFiltered(
+        Object d63Obj,
+        String rawQuery,
+        boolean favoritesOnly,
+        List<?> filteredChannels
+    ) {
         String query = rawQuery == null ? "" : rawQuery.trim();
         Object x30Obj = resolveHealthManager(d63Obj);
         if (x30Obj == null) {
@@ -76,31 +86,34 @@ public final class QuickIptvSearchChecker {
             return;
         }
 
-        if (query.isEmpty()) {
+        boolean active = favoritesOnly || !query.isEmpty();
+        if (!active) {
             synchronized (STATE_LOCK) {
-                if (!activeQuery.isEmpty()) {
+                if (!activeModeKey.isEmpty()) {
                     long gen = GENERATION.incrementAndGet();
-                    activeQuery = "";
+                    activeModeKey = "";
                     queuedForGeneration.clear();
-                    Log.i(TAG, "Search cleared -> gen=" + gen + ", cancelling active checks and clearing cache");
+                    Log.i(TAG, "Search/Favorites exited -> gen=" + gen + ", cancelling active checks and clearing cache");
                     clearAllHealthState(x30Obj, true);
                 }
             }
             return;
         }
 
+        String modeLabel = favoritesOnly ? "FAVORITES" : "SEARCH";
+        String modeKey = (favoritesOnly ? "FAV:" : "SEARCH:") + query;
         final long gen;
         final List<String> urlsToCheck = new ArrayList<>();
-        boolean isNewQuery = false;
+        boolean isNewContext = false;
 
         synchronized (STATE_LOCK) {
-            if (!query.equals(activeQuery)) {
-                isNewQuery = true;
+            if (!modeKey.equals(activeModeKey)) {
+                isNewContext = true;
                 gen = GENERATION.incrementAndGet();
-                activeQuery = query;
+                activeModeKey = modeKey;
                 queuedForGeneration.clear();
-                Log.i(TAG, "New search query=\"" + query + "\" gen=" + gen + " matchingRows="
-                    + (filteredChannels == null ? 0 : filteredChannels.size()));
+                Log.i(TAG, "New " + modeLabel + " view query=\"" + query + "\" gen=" + gen
+                    + " matchingRows=" + (filteredChannels == null ? 0 : filteredChannels.size()));
                 clearAllHealthState(x30Obj, false);
             } else {
                 gen = GENERATION.get();
@@ -123,7 +136,7 @@ public final class QuickIptvSearchChecker {
         }
 
         if (urlsToCheck.isEmpty()) {
-            if (isNewQuery) {
+            if (isNewContext) {
                 triggerUiRefresh(x30Obj);
             }
             return;
@@ -131,7 +144,7 @@ public final class QuickIptvSearchChecker {
 
         markChecking(x30Obj, urlsToCheck);
         triggerUiRefresh(x30Obj);
-        Log.i(TAG, "Queued " + urlsToCheck.size() + " stream checks for query=\"" + query + "\" gen=" + gen);
+        Log.i(TAG, "Queued " + urlsToCheck.size() + " " + modeLabel + " stream checks (gen=" + gen + ")");
 
         for (final String url : urlsToCheck) {
             POOL.execute(new Runnable() {
@@ -150,13 +163,7 @@ public final class QuickIptvSearchChecker {
         }
 
         Log.d(TAG, "Check start [gen=" + gen + "]: " + url);
-        boolean ok = false;
-        try {
-            ok = probeStream(url, gen);
-        } catch (Throwable t) {
-            Log.w(TAG, "Check error [gen=" + gen + "] " + url + ": " + t.getMessage());
-            ok = false;
-        }
+        ProbeResult result = probeStream(url, gen);
 
         if (GENERATION.get() != gen) {
             removeFromChecking(x30Obj, url);
@@ -165,58 +172,94 @@ public final class QuickIptvSearchChecker {
         }
 
         removeFromChecking(x30Obj, url);
-        setStreamResult(x30Obj, url, ok);
-        Log.i(TAG, "Check finished [gen=" + gen + "] status=" + (ok ? "Stream ready" : "Check failed") + " url=" + url);
+        setStreamResult(x30Obj, url, result.ready);
+        Log.i(TAG, "Check finished [gen=" + gen + "] status="
+            + (result.ready ? "Stream ready" : "Check failed")
+            + " (" + result.detail + ") url=" + url);
     }
 
-    private static boolean probeStream(String urlStr, long gen) {
-        if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) {
-            return false;
-        }
-        HttpURLConnection conn = null;
-        InputStream in = null;
-        try {
-            URL url = new URL(urlStr);
-            conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", USER_AGENT);
-            conn.setRequestProperty("Icy-MetaData", "1");
+    private static final class ProbeResult {
+        final boolean ready;
+        final String detail;
 
+        ProbeResult(boolean ready, String detail) {
+            this.ready = ready;
+            this.detail = detail;
+        }
+    }
+
+    private static ProbeResult probeStream(String initialUrl, long gen) {
+        if (!initialUrl.startsWith("http://") && !initialUrl.startsWith("https://")) {
+            return new ProbeResult(false, "unsupported scheme");
+        }
+
+        String currentUrl = initialUrl;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             if (GENERATION.get() != gen) {
-                return false;
+                return new ProbeResult(false, "cancelled");
             }
 
-            int code = conn.getResponseCode();
-            if (code < 200 || code >= 300) {
-                return false;
-            }
+            HttpURLConnection conn = null;
+            InputStream in = null;
+            try {
+                URL url = new URL(currentUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(READ_TIMEOUT_MS);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", USER_AGENT);
+                conn.setRequestProperty("Accept", "*/*");
+                conn.setRequestProperty("Connection", "close");
 
-            in = conn.getInputStream();
-            if (in == null) {
-                return false;
-            }
-            byte[] buf = new byte[512];
-            int read = in.read(buf);
-            return read > 0;
-        } catch (Throwable t) {
-            return false;
-        } finally {
-            if (in != null) {
-                try {
-                    in.close();
-                } catch (Throwable ignored) {
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                    || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER
+                    || code == 307
+                    || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null || location.isEmpty()) {
+                        return new ProbeResult(false, "HTTP " + code + " without Location");
+                    }
+                    URL nextUrl = new URL(url, location);
+                    currentUrl = nextUrl.toString();
+                    Log.d(TAG, "Redirect [" + code + "] -> " + currentUrl);
+                    continue;
                 }
-            }
-            if (conn != null) {
-                try {
-                    conn.disconnect();
-                } catch (Throwable ignored) {
+
+                if (code < 200 || code >= 300) {
+                    return new ProbeResult(false, "HTTP " + code);
+                }
+
+                in = conn.getInputStream();
+                if (in == null) {
+                    return new ProbeResult(false, "HTTP " + code + " null stream");
+                }
+                byte[] buf = new byte[512];
+                int read = in.read(buf);
+                if (read > 0) {
+                    return new ProbeResult(true, "HTTP " + code + " bytes=" + read);
+                }
+                return new ProbeResult(false, "HTTP " + code + " EOF");
+            } catch (Throwable t) {
+                return new ProbeResult(false, t.getClass().getSimpleName() + ": " + t.getMessage());
+            } finally {
+                if (in != null) {
+                    try {
+                        in.close();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (conn != null) {
+                    try {
+                        conn.disconnect();
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
         }
+        return new ProbeResult(false, "too many redirects");
     }
 
     private static Object resolveHealthManager(Object d63Obj) {
