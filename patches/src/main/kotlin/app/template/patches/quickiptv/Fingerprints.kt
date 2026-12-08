@@ -43,3 +43,29 @@ internal object PairipLicenseCheckFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("Landroid/content/Context;")
 )
+
+internal object TvLongPressKeyHandlerFingerprint : Fingerprint(
+    definingClass = "Lyw;",
+    name = "invoke",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "Ljava/lang/Object;",
+    parameters = listOf("Ljava/lang/Object;"),
+    filters = listOf(
+        methodCall(
+            definingClass = "Landroid/view/KeyEvent;",
+            name = "getRepeatCount"
+        ),
+        methodCall(
+            definingClass = "Lde1;",
+            name = "invoke"
+        )
+    )
+)
+
+internal object ComposeClickableOnKeyEventFingerprint : Fingerprint(
+    definingClass = "Lw;",
+    name = "A",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "Z",
+    parameters = listOf("Landroid/view/KeyEvent;")
+)

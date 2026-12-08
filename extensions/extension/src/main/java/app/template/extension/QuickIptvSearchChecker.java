@@ -19,7 +19,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -33,12 +36,25 @@ public final class QuickIptvSearchChecker {
     private static final int RETRY_READ_TIMEOUT_MS = 7000;
     private static final int MAX_REDIRECTS = 6;
     private static final long RETRY_DELAY_MS = 350L;
+    private static final long SEARCH_DEBOUNCE_MS = 550L;
     private static final String USER_AGENT = "QuickIPTVPlayer/1.0";
 
     private static final AtomicLong GENERATION = new AtomicLong(0L);
     private static final Object STATE_LOCK = new Object();
     private static volatile String activeModeKey = "";
     private static final Set<String> queuedForGeneration = Collections.synchronizedSet(new HashSet<String>());
+    private static ScheduledFuture<?> pendingSearchTask = null;
+
+    private static final ScheduledExecutorService DEBOUNCER = Executors.newSingleThreadScheduledExecutor(
+        new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, "QuickIptvHealth-Debounce");
+                t.setDaemon(true);
+                return t;
+            }
+        }
+    );
 
     private static final class BatchStats {
         final long startMs = SystemClock.elapsedRealtime();
@@ -112,6 +128,10 @@ public final class QuickIptvSearchChecker {
         boolean active = favoritesOnly || !query.isEmpty();
         if (!active) {
             synchronized (STATE_LOCK) {
+                if (pendingSearchTask != null) {
+                    pendingSearchTask.cancel(false);
+                    pendingSearchTask = null;
+                }
                 if (!activeModeKey.isEmpty()) {
                     long gen = GENERATION.incrementAndGet();
                     activeModeKey = "";
@@ -128,7 +148,7 @@ public final class QuickIptvSearchChecker {
             return;
         }
 
-        String modeLabel = favoritesOnly ? "FAVORITES" : "SEARCH";
+        final String modeLabel = favoritesOnly ? "FAVORITES" : "SEARCH";
         String modeKey = (favoritesOnly ? "FAV:" : "SEARCH:") + query;
         final long gen;
         final List<String> urlsToCheck = new ArrayList<>();
@@ -137,6 +157,10 @@ public final class QuickIptvSearchChecker {
         synchronized (STATE_LOCK) {
             if (!modeKey.equals(activeModeKey)) {
                 isNewContext = true;
+                if (pendingSearchTask != null) {
+                    pendingSearchTask.cancel(false);
+                    pendingSearchTask = null;
+                }
                 gen = GENERATION.incrementAndGet();
                 activeModeKey = modeKey;
                 queuedForGeneration.clear();
@@ -166,18 +190,47 @@ public final class QuickIptvSearchChecker {
                 }
             }
 
-            if (!urlsToCheck.isEmpty()) {
+            if (urlsToCheck.isEmpty()) {
+                if (isNewContext) {
+                    triggerUiRefresh(x30Obj);
+                }
+                return;
+            }
+
+            if (favoritesOnly) {
                 markChecking(x30Obj, urlsToCheck);
+            } else {
+                if (isNewContext) {
+                    triggerUiRefresh(x30Obj);
+                }
+                Log.i(TAG, "Debouncing SEARCH checks for " + SEARCH_DEBOUNCE_MS + "ms ("
+                    + urlsToCheck.size() + " channels, gen=" + gen + ")");
+                pendingSearchTask = DEBOUNCER.schedule(new Runnable() {
+                    @Override
+                    public void run() {
+                        synchronized (STATE_LOCK) {
+                            if (GENERATION.get() != gen) {
+                                Log.d(TAG, "Debounced SEARCH cancelled (stale gen=" + gen + ")");
+                                return;
+                            }
+                            markChecking(x30Obj, urlsToCheck);
+                        }
+                        dispatchChecks(x30Obj, urlsToCheck, gen, modeLabel);
+                    }
+                }, SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+                return;
             }
         }
 
-        if (urlsToCheck.isEmpty()) {
-            if (isNewContext) {
-                triggerUiRefresh(x30Obj);
-            }
-            return;
-        }
+        dispatchChecks(x30Obj, urlsToCheck, gen, modeLabel);
+    }
 
+    private static void dispatchChecks(
+        final Object x30Obj,
+        final List<String> urlsToCheck,
+        final long gen,
+        final String modeLabel
+    ) {
         triggerUiRefresh(x30Obj);
         final BatchStats stats = new BatchStats(urlsToCheck.size());
         Log.i(TAG, "Queued " + urlsToCheck.size() + " sequential " + modeLabel
