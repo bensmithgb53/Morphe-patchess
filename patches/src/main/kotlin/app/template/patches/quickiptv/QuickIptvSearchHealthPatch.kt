@@ -9,7 +9,7 @@ private const val EXTENSION_CLASS = "Lapp/template/extension/QuickIptvSearchChec
 @Suppress("unused")
 val quickIptvSearchFavoritesHealthPatch = patch(
     name = "Search & Favorites Stream Health Checker",
-    description = "Automatically checks channels matching an active search query or opened Favorites list using sequential, rate-safe probing with retry and generation tracking so playable streams aren't falsely marked failed and rows don't get stuck on \"Not checked yet\".",
+    description = "Automatically checks matching channels when the on-screen keyboard closes on Search (or immediately when opening Favorites) using sequential, rate-safe probing with retry and generation tracking so playable streams aren't falsely marked failed and rows don't get stuck on \"Not checked yet\".",
     default = true
 ) {
     compatibleWith(COMPATIBILITY_QUICK_IPTV)

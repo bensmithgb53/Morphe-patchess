@@ -1,10 +1,22 @@
 package app.template.extension;
 
+import android.app.Activity;
+import android.app.Application;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowInsets;
 
 import java.io.File;
 import java.io.InputStream;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
@@ -15,14 +27,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -36,25 +46,32 @@ public final class QuickIptvSearchChecker {
     private static final int RETRY_READ_TIMEOUT_MS = 7000;
     private static final int MAX_REDIRECTS = 6;
     private static final long RETRY_DELAY_MS = 350L;
-    private static final long SEARCH_DEBOUNCE_MS = 550L;
     private static final String USER_AGENT = "QuickIPTVPlayer/1.0";
 
     private static final AtomicLong GENERATION = new AtomicLong(0L);
     private static final Object STATE_LOCK = new Object();
     private static volatile String activeModeKey = "";
     private static final Set<String> queuedForGeneration = Collections.synchronizedSet(new HashSet<String>());
-    private static ScheduledFuture<?> pendingSearchTask = null;
 
-    private static final ScheduledExecutorService DEBOUNCER = Executors.newSingleThreadScheduledExecutor(
-        new ThreadFactory() {
-            @Override
-            public Thread newThread(Runnable r) {
-                Thread t = new Thread(r, "QuickIptvHealth-Debounce");
-                t.setDaemon(true);
-                return t;
-            }
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile boolean imeObserverInitialized = false;
+    private static volatile boolean imeCurrentlyVisible = false;
+    private static WeakReference<Activity> currentActivityRef = new WeakReference<>(null);
+    private static WeakReference<View> observedDecorViewRef = new WeakReference<>(null);
+    private static ViewTreeObserver.OnGlobalLayoutListener activeLayoutListener = null;
+    private static PendingSearch pendingSearch = null;
+
+    private static final class PendingSearch {
+        final Object x30Obj;
+        final List<String> urls;
+        final long gen;
+
+        PendingSearch(Object x30Obj, List<String> urls, long gen) {
+            this.x30Obj = x30Obj;
+            this.urls = urls;
+            this.gen = gen;
         }
-    );
+    }
 
     private static final class BatchStats {
         final long startMs = SystemClock.elapsedRealtime();
@@ -118,6 +135,8 @@ public final class QuickIptvSearchChecker {
         boolean favoritesOnly,
         List<?> filteredChannels
     ) {
+        ensureImeObserver();
+
         String query = rawQuery == null ? "" : rawQuery.trim();
         Object x30Obj = resolveHealthManager(d63Obj);
         if (x30Obj == null) {
@@ -128,10 +147,7 @@ public final class QuickIptvSearchChecker {
         boolean active = favoritesOnly || !query.isEmpty();
         if (!active) {
             synchronized (STATE_LOCK) {
-                if (pendingSearchTask != null) {
-                    pendingSearchTask.cancel(false);
-                    pendingSearchTask = null;
-                }
+                pendingSearch = null;
                 if (!activeModeKey.isEmpty()) {
                     long gen = GENERATION.incrementAndGet();
                     activeModeKey = "";
@@ -157,10 +173,7 @@ public final class QuickIptvSearchChecker {
         synchronized (STATE_LOCK) {
             if (!modeKey.equals(activeModeKey)) {
                 isNewContext = true;
-                if (pendingSearchTask != null) {
-                    pendingSearchTask.cancel(false);
-                    pendingSearchTask = null;
-                }
+                pendingSearch = null;
                 gen = GENERATION.incrementAndGet();
                 activeModeKey = modeKey;
                 queuedForGeneration.clear();
@@ -184,7 +197,7 @@ public final class QuickIptvSearchChecker {
                     }
                 }
                 for (String url : uniqueUrls) {
-                    if (queuedForGeneration.add(url)) {
+                    if (!queuedForGeneration.contains(url)) {
                         urlsToCheck.add(url);
                     }
                 }
@@ -198,31 +211,215 @@ public final class QuickIptvSearchChecker {
             }
 
             if (favoritesOnly) {
+                queuedForGeneration.addAll(urlsToCheck);
                 markChecking(x30Obj, urlsToCheck);
             } else {
-                if (isNewContext) {
-                    triggerUiRefresh(x30Obj);
-                }
-                Log.i(TAG, "Debouncing SEARCH checks for " + SEARCH_DEBOUNCE_MS + "ms ("
-                    + urlsToCheck.size() + " channels, gen=" + gen + ")");
-                pendingSearchTask = DEBOUNCER.schedule(new Runnable() {
-                    @Override
-                    public void run() {
-                        synchronized (STATE_LOCK) {
-                            if (GENERATION.get() != gen) {
-                                Log.d(TAG, "Debounced SEARCH cancelled (stale gen=" + gen + ")");
-                                return;
-                            }
-                            markChecking(x30Obj, urlsToCheck);
-                        }
-                        dispatchChecks(x30Obj, urlsToCheck, gen, modeLabel);
+                boolean imeVisible = refreshImeVisibilityNow();
+                if (imeVisible) {
+                    pendingSearch = new PendingSearch(x30Obj, new ArrayList<>(urlsToCheck), gen);
+                    if (isNewContext) {
+                        triggerUiRefresh(x30Obj);
                     }
-                }, SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
-                return;
+                    Log.i(TAG, "Keyboard open -> holding SEARCH checks ("
+                        + urlsToCheck.size() + " channels, gen=" + gen + ") until keyboard closes");
+                    return;
+                }
+                queuedForGeneration.addAll(urlsToCheck);
+                markChecking(x30Obj, urlsToCheck);
             }
         }
 
         dispatchChecks(x30Obj, urlsToCheck, gen, modeLabel);
+    }
+
+    private static void ensureImeObserver() {
+        if (imeObserverInitialized) {
+            return;
+        }
+        synchronized (QuickIptvSearchChecker.class) {
+            if (imeObserverInitialized) {
+                return;
+            }
+            imeObserverInitialized = true;
+            MAIN_HANDLER.post(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Class<?> atClass = Class.forName("android.app.ActivityThread");
+                        Object appObj = atClass.getMethod("currentApplication").invoke(null);
+                        if (appObj instanceof Application) {
+                            Application app = (Application) appObj;
+                            app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+                                @Override
+                                public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+                                }
+
+                                @Override
+                                public void onActivityStarted(Activity activity) {
+                                }
+
+                                @Override
+                                public void onActivityResumed(Activity activity) {
+                                    attachDecorListener(activity);
+                                }
+
+                                @Override
+                                public void onActivityPaused(Activity activity) {
+                                }
+
+                                @Override
+                                public void onActivityStopped(Activity activity) {
+                                }
+
+                                @Override
+                                public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
+                                }
+
+                                @Override
+                                public void onActivityDestroyed(Activity activity) {
+                                }
+                            });
+                        }
+                        Activity resumed = findResumedActivity(atClass);
+                        if (resumed != null) {
+                            attachDecorListener(resumed);
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "ensureImeObserver failed: " + t.getMessage());
+                    }
+                }
+            });
+        }
+    }
+
+    private static Activity findResumedActivity(Class<?> atClass) {
+        try {
+            Object thread = atClass.getMethod("currentActivityThread").invoke(null);
+            if (thread == null) {
+                return null;
+            }
+            Field mActivitiesField = atClass.getDeclaredField("mActivities");
+            mActivitiesField.setAccessible(true);
+            Object mapObj = mActivitiesField.get(thread);
+            if (!(mapObj instanceof Map)) {
+                return null;
+            }
+            for (Object record : ((Map<?, ?>) mapObj).values()) {
+                if (record == null) {
+                    continue;
+                }
+                Class<?> recClass = record.getClass();
+                Field pausedField = recClass.getDeclaredField("paused");
+                pausedField.setAccessible(true);
+                if (!pausedField.getBoolean(record)) {
+                    Field activityField = recClass.getDeclaredField("activity");
+                    activityField.setAccessible(true);
+                    Object act = activityField.get(record);
+                    if (act instanceof Activity) {
+                        return (Activity) act;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static void attachDecorListener(Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        currentActivityRef = new WeakReference<>(activity);
+        Window window = activity.getWindow();
+        if (window == null) {
+            return;
+        }
+        final View decor = window.getDecorView();
+        if (decor == null) {
+            return;
+        }
+        View prevDecor = observedDecorViewRef.get();
+        if (prevDecor == decor && activeLayoutListener != null) {
+            return;
+        }
+        if (prevDecor != null && activeLayoutListener != null) {
+            try {
+                prevDecor.getViewTreeObserver().removeOnGlobalLayoutListener(activeLayoutListener);
+            } catch (Throwable ignored) {
+            }
+        }
+        observedDecorViewRef = new WeakReference<>(decor);
+        activeLayoutListener = new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                onImeLayoutUpdate(isImeVisible(decor));
+            }
+        };
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(activeLayoutListener);
+        imeCurrentlyVisible = isImeVisible(decor);
+        Log.d(TAG, "Attached IME observer to " + activity.getClass().getSimpleName()
+            + " (imeVisible=" + imeCurrentlyVisible + ")");
+    }
+
+    private static boolean refreshImeVisibilityNow() {
+        View decor = observedDecorViewRef.get();
+        if (decor == null) {
+            Activity act = currentActivityRef.get();
+            if (act != null && act.getWindow() != null) {
+                decor = act.getWindow().getDecorView();
+            }
+        }
+        if (decor != null) {
+            imeCurrentlyVisible = isImeVisible(decor);
+        }
+        return imeCurrentlyVisible;
+    }
+
+    private static boolean isImeVisible(View decor) {
+        if (decor == null) {
+            return false;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsets insets = decor.getRootWindowInsets();
+                if (insets != null) {
+                    return insets.isVisible(WindowInsets.Type.ime());
+                }
+            }
+            Rect r = new Rect();
+            decor.getWindowVisibleDisplayFrame(r);
+            int rootHeight = decor.getRootView().getHeight();
+            if (rootHeight <= 0) {
+                return false;
+            }
+            int keypadHeight = rootHeight - r.bottom;
+            return keypadHeight > (rootHeight * 0.15f);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static void onImeLayoutUpdate(boolean nowVisible) {
+        boolean wasVisible = imeCurrentlyVisible;
+        imeCurrentlyVisible = nowVisible;
+        if (wasVisible && !nowVisible) {
+            PendingSearch toLaunch = null;
+            synchronized (STATE_LOCK) {
+                if (pendingSearch != null) {
+                    if (GENERATION.get() == pendingSearch.gen && !pendingSearch.urls.isEmpty()) {
+                        toLaunch = pendingSearch;
+                        queuedForGeneration.addAll(toLaunch.urls);
+                        markChecking(toLaunch.x30Obj, toLaunch.urls);
+                    }
+                    pendingSearch = null;
+                }
+            }
+            if (toLaunch != null) {
+                Log.i(TAG, "Keyboard closed -> triggering SEARCH checks ("
+                    + toLaunch.urls.size() + " channels, gen=" + toLaunch.gen + ")");
+                dispatchChecks(toLaunch.x30Obj, toLaunch.urls, toLaunch.gen, "SEARCH");
+            }
+        }
     }
 
     private static void dispatchChecks(
