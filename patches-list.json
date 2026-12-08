@@ -1,6 +1,6 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file.",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "patches": [
     {
       "name": "Bypass Play Store Startup Prompt",
@@ -119,7 +119,7 @@
     },
     {
       "name": "Search & Favorites Stream Health Checker",
-      "description": "Automatically checks channels matching an active search query or opened Favorites list using sequential, rate-safe probing with retry and generation tracking so playable streams aren't falsely marked failed and rows don't get stuck on \"Not checked yet\".",
+      "description": "Automatically checks matching channels when the on-screen keyboard closes on Search (or immediately when opening Favorites) using sequential, rate-safe probing with retry and generation tracking so playable streams aren't falsely marked failed and rows don't get stuck on \"Not checked yet\".",
       "default": true,
       "category": null,
       "compatiblePackages": [

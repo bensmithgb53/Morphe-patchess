@@ -1,3 +1,9 @@
+## [1.6.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.5.0...v1.6.0) (2026-12-08)
+
+### ✨ New Features
+
+* trigger search health checks when on-screen keyboard closes ([1b772d0](https://github.com/bensmithgb53/Morphe-patchess/commit/1b772d048ba96f6dbda94366e83fef79856956ff))
+
 ## [1.5.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.4.0...v1.5.0) (2026-12-08)
 
 ### ✨ New Features
