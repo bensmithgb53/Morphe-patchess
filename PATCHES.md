@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.3.0** (`main`) · **2 patches** across **2 apps** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.5.0** (`main`) · **5 patches** across **2 apps** · back to [README](README.md)
 
 ---
 
@@ -10,7 +10,10 @@
 
 | Patch | Details |
 |---|---|
-| **Quick IPTV Search-Only Health Check** | Disables full-playlist background scanning, clears persisted health cache on startup/search, and checks only matching search results. |
+| **Bypass Play Store Startup Prompt** | Removes/bypasses the "Get this from Play Store to continue using Quick IPTV Player" block on launch. |
+| **Disable Startup Scan &amp; Clear Stale Health Cache** | Disables automatic full-playlist background scanning on startup/playlist load and clears persisted/cached health results on startup and before fresh Search/Favorites passes. |
+| **Fix Android TV Long-Press Channel Menu** | Fixes holding D-pad Select/OK on a channel row on Android TV so releasing the button keeps the context menu open instead of closing it and playing the channel. |
+| **Search &amp; Favorites Stream Health Checker** | Automatically checks channels matching an active search query or opened Favorites list using sequential, rate-safe probing with retry and generation tracking so playable streams aren't falsely marked failed and rows don't get stuck on "Not checked yet". |
 
 ---
 

@@ -1,3 +1,9 @@
+## [1.5.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.4.0...v1.5.0) (2026-12-08)
+
+### ✨ New Features
+
+* add 550ms search debounce and Android TV long-press menu fix ([58a31e1](https://github.com/bensmithgb53/Morphe-patchess/commit/58a31e17470158f5e5949e2b1b426b7fa6a0fe10))
+
 ## [1.3.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.2.2...v1.3.0) (2026-12-07)
 
 ### ✨ New Features
