@@ -1,3 +1,9 @@
+## [1.8.3](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.2...v1.8.3) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* require 2-packet TS sync and drop pre-PUSI video packets on stitch ([58689eb](https://github.com/bensmithgb53/Morphe-patchess/commit/58689eb92a034e233010dc767c6e2ecd78cac9d1))
+
 ## [1.8.2](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.1...v1.8.2) (2026-12-16)
 
 ### 🐛 Bug Fixes
