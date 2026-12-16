@@ -1,3 +1,9 @@
+## [1.8.1](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.0...v1.8.1) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* rewrite MPEG-TS PCR/PTS/DTS timestamps across proxy stitches ([8e71413](https://github.com/bensmithgb53/Morphe-patchess/commit/8e7141319f43e16ac279ee26257af846472ef750))
+
 ## [1.8.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.5...v1.8.0) (2026-12-16)
 
 ### ✨ New Features
