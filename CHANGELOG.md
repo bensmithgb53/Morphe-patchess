@@ -1,3 +1,9 @@
+## [1.7.4](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.3...v1.7.4) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* support EXTVLCOPT headers and 0ms initial STATE_ENDED reload ([cd67573](https://github.com/bensmithgb53/Morphe-patchess/commit/cd67573901e0347ec50a6859795caa10e2a5bd4f))
+
 ## [1.7.3](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.2...v1.7.3) (2026-12-16)
 
 ### 🐛 Bug Fixes
