@@ -14,6 +14,8 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -46,9 +48,10 @@ final class QuickIptvStreamProxy {
         final String originalUrl;
         volatile boolean cancelled = false;
         volatile HttpURLConnection activeConn;
-        long maxOutPts90k = -1L;
+        long maxOutAudioPts90k = -1L;
         long ptsOffset90k = 0L;
         boolean needCalibration = false;
+        final List<byte[]> preCalibPackets = new ArrayList<>();
 
         ProxySession(String sid, String originalUrl) {
             this.sid = sid;
@@ -232,7 +235,8 @@ final class QuickIptvStreamProxy {
                     }
 
                     if (headersSent) {
-                        session.needCalibration = (session.maxOutPts90k >= 0L);
+                        session.needCalibration = (session.maxOutAudioPts90k >= 0L);
+                        session.preCalibPackets.clear();
                     }
                     long streamedBytes = pumpTsStream(conn.getInputStream(), clientOut, session);
                     if (streamedBytes >= 65536L) {
@@ -320,13 +324,39 @@ final class QuickIptvStreamProxy {
                         synced = false;
                         break;
                     }
-                    rewriteTsTimestamps(packet, session);
-                    try {
-                        clientOut.write(packet, 0, TS_PACKET_SIZE);
-                        totalForwarded += TS_PACKET_SIZE;
-                    } catch (IOException e) {
-                        throw new ClientDisconnectedException(e);
+                    if (session.needCalibration) {
+                        long audioRawPts = findAudioPesPts(packet);
+                        if (audioRawPts >= 0L) {
+                            session.ptsOffset90k = (session.maxOutAudioPts90k + STITCH_GAP_90K - audioRawPts) & TS_33BIT_MASK;
+                            session.needCalibration = false;
+                            for (int p = 0; p < session.preCalibPackets.size(); p++) {
+                                byte[] queued = session.preCalibPackets.get(p);
+                                rewriteTsTimestamps(queued, session);
+                                writePacket(clientOut, queued);
+                                totalForwarded += TS_PACKET_SIZE;
+                            }
+                            session.preCalibPackets.clear();
+                        } else if (session.preCalibPackets.size() < 256) {
+                            byte[] copyPkt = new byte[TS_PACKET_SIZE];
+                            System.arraycopy(packet, 0, copyPkt, 0, TS_PACKET_SIZE);
+                            session.preCalibPackets.add(copyPkt);
+                            packetFill = 0;
+                            continue;
+                        } else {
+                            // Fallback if stream has no audio in first 256 packets
+                            session.needCalibration = false;
+                            for (int p = 0; p < session.preCalibPackets.size(); p++) {
+                                byte[] queued = session.preCalibPackets.get(p);
+                                rewriteTsTimestamps(queued, session);
+                                writePacket(clientOut, queued);
+                                totalForwarded += TS_PACKET_SIZE;
+                            }
+                            session.preCalibPackets.clear();
+                        }
                     }
+                    rewriteTsTimestamps(packet, session);
+                    writePacket(clientOut, packet);
+                    totalForwarded += TS_PACKET_SIZE;
                     packetFill = 0;
                 }
             }
@@ -341,7 +371,38 @@ final class QuickIptvStreamProxy {
     }
 
     private static final long TS_33BIT_MASK = 0x1FFFFFFFFL;
-    private static final long STITCH_GAP_90K = 4500L; // +50ms forward on stitch
+    private static final long STITCH_GAP_90K = 2880L; // +32ms (1 audio frame) forward on stitch
+
+    private static void writePacket(OutputStream clientOut, byte[] packet) throws ClientDisconnectedException {
+        try {
+            clientOut.write(packet, 0, TS_PACKET_SIZE);
+        } catch (IOException e) {
+            throw new ClientDisconnectedException(e);
+        }
+    }
+
+    private static long findAudioPesPts(byte[] pkt) {
+        int afc = (pkt[3] & 0x30) >>> 4;
+        int payloadStart = 4;
+        if ((afc & 0x02) != 0) {
+            payloadStart = 5 + (pkt[4] & 0xFF);
+        }
+        if ((afc & 0x01) == 0 || (pkt[1] & 0x40) == 0 || payloadStart + 14 > TS_PACKET_SIZE) {
+            return -1L;
+        }
+        if (pkt[payloadStart] != 0x00 || pkt[payloadStart + 1] != 0x00 || pkt[payloadStart + 2] != 0x01) {
+            return -1L;
+        }
+        int streamId = pkt[payloadStart + 3] & 0xFF;
+        if (streamId != 0xBD && (streamId < 0xC0 || streamId > 0xDF)) {
+            return -1L;
+        }
+        int ptsDtsFlags = (pkt[payloadStart + 7] & 0xC0) >>> 6;
+        if ((ptsDtsFlags & 0x02) == 0) {
+            return -1L;
+        }
+        return readPesTs(pkt, payloadStart + 9);
+    }
 
     private static void rewriteTsTimestamps(byte[] pkt, ProxySession session) {
         int afc = (pkt[3] & 0x30) >>> 4;
@@ -350,15 +411,9 @@ final class QuickIptvStreamProxy {
         if ((afc & 0x02) != 0) {
             int afLen = pkt[4] & 0xFF;
             payloadStart = 5 + afLen;
-            if (afLen >= 7 && (pkt[5] & 0x10) != 0 && 11 < TS_PACKET_SIZE) {
+            if (afLen >= 7 && (pkt[5] & 0x10) != 0 && 11 < TS_PACKET_SIZE && session.ptsOffset90k != 0L) {
                 long rawPcr = readPcrBase(pkt, 6);
-                if (session.needCalibration) {
-                    session.ptsOffset90k = (session.maxOutPts90k + STITCH_GAP_90K - rawPcr) & TS_33BIT_MASK;
-                    session.needCalibration = false;
-                }
-                if (session.ptsOffset90k != 0L) {
-                    writePcrBase(pkt, 6, (rawPcr + session.ptsOffset90k) & TS_33BIT_MASK);
-                }
+                writePcrBase(pkt, 6, (rawPcr + session.ptsOffset90k) & TS_33BIT_MASK);
             }
         }
 
@@ -372,23 +427,20 @@ final class QuickIptvStreamProxy {
             return;
         }
         int streamId = pkt[payloadStart + 3] & 0xFF;
-        // Audio (0xC0..0xDF), Video (0xE0..0xEF), Private Stream 1 (0xBD, e.g. AC3/EAC3)
-        if (streamId != 0xBD && (streamId < 0xC0 || streamId > 0xEF)) {
+        boolean isAudio = (streamId == 0xBD || (streamId >= 0xC0 && streamId <= 0xDF));
+        boolean isVideo = (streamId >= 0xE0 && streamId <= 0xEF);
+        if (!isAudio && !isVideo) {
             return;
         }
         int ptsDtsFlags = (pkt[payloadStart + 7] & 0xC0) >>> 6;
         if ((ptsDtsFlags & 0x02) != 0 && payloadStart + 14 <= TS_PACKET_SIZE) {
             long rawPts = readPesTs(pkt, payloadStart + 9);
-            if (session.needCalibration) {
-                session.ptsOffset90k = (session.maxOutPts90k + STITCH_GAP_90K - rawPts) & TS_33BIT_MASK;
-                session.needCalibration = false;
-            }
             long outPts = (rawPts + session.ptsOffset90k) & TS_33BIT_MASK;
             if (session.ptsOffset90k != 0L) {
                 writePesTs(pkt, payloadStart + 9, outPts);
             }
-            if (session.maxOutPts90k < 0L || isNewer33Bit(outPts, session.maxOutPts90k)) {
-                session.maxOutPts90k = outPts;
+            if (isAudio && (session.maxOutAudioPts90k < 0L || isNewer33Bit(outPts, session.maxOutAudioPts90k))) {
+                session.maxOutAudioPts90k = outPts;
             }
             if (ptsDtsFlags == 3 && payloadStart + 19 <= TS_PACKET_SIZE && session.ptsOffset90k != 0L) {
                 long rawDts = readPesTs(pkt, payloadStart + 14);
