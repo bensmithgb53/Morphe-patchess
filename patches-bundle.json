@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T21:11:41",
-  "description": "## [1.7.4](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.3...v1.7.4) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* support EXTVLCOPT headers and 0ms initial STATE_ENDED reload ([cd67573](https://github.com/bensmithgb53/Morphe-patchess/commit/cd67573901e0347ec50a6859795caa10e2a5bd4f))",
-  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.7.4/patches-1.7.4.mpp",
+  "created_at": "2026-12-16T21:16:16",
+  "description": "## [1.7.5](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.4...v1.7.5) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* use Lt24.L0 first match + 4 for M3uParserFingerprint ([ec73db9](https://github.com/bensmithgb53/Morphe-patchess/commit/ec73db9932eabba1f2efbb5ca513ea7b9f3d345c))",
+  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.7.5/patches-1.7.5.mpp",
   "signature_download_url": "",
-  "version": "1.7.4"
+  "version": "1.7.5"
 }
