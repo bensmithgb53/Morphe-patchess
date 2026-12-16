@@ -1,3 +1,9 @@
+## [1.7.3](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.2...v1.7.3) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* invert c33.l background check so watchdog and Play recovery run in foreground ([fa25b33](https://github.com/bensmithgb53/Morphe-patchess/commit/fa25b3368151dc88fc44da2615d891ce8eadfb97))
+
 ## [1.7.2](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.1...v1.7.2) (2026-12-16)
 
 ### 🐛 Bug Fixes
