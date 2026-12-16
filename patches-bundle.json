@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T20:48:45",
-  "description": "## [1.7.3](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.2...v1.7.3) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* invert c33.l background check so watchdog and Play recovery run in foreground ([fa25b33](https://github.com/bensmithgb53/Morphe-patchess/commit/fa25b3368151dc88fc44da2615d891ce8eadfb97))",
-  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.7.3/patches-1.7.3.mpp",
+  "created_at": "2026-12-16T21:11:41",
+  "description": "## [1.7.4](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.3...v1.7.4) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* support EXTVLCOPT headers and 0ms initial STATE_ENDED reload ([cd67573](https://github.com/bensmithgb53/Morphe-patchess/commit/cd67573901e0347ec50a6859795caa10e2a5bd4f))",
+  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.7.4/patches-1.7.4.mpp",
   "signature_download_url": "",
-  "version": "1.7.3"
+  "version": "1.7.4"
 }
