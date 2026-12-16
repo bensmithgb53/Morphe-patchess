@@ -1,3 +1,9 @@
+## [1.7.5](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.4...v1.7.5) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* use Lt24.L0 first match + 4 for M3uParserFingerprint ([ec73db9](https://github.com/bensmithgb53/Morphe-patchess/commit/ec73db9932eabba1f2efbb5ca513ea7b9f3d345c))
+
 ## [1.7.4](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.3...v1.7.4) (2026-12-16)
 
 ### 🐛 Bug Fixes
