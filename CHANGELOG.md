@@ -1,3 +1,9 @@
+## [1.8.2](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.1...v1.8.2) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* calibrate TS stitch PTS offset on first audio PES packet ([3d5ec7c](https://github.com/bensmithgb53/Morphe-patchess/commit/3d5ec7c7a27f2d99722bacbc1527ec5560b2dc31))
+
 ## [1.8.1](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.0...v1.8.1) (2026-12-16)
 
 ### 🐛 Bug Fixes
