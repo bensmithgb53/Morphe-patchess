@@ -86,5 +86,13 @@ val quickIptvPlaybackResiliencePatch = patch(
                 """
             )
         }
+
+        // 7. Hook channel-open path Ln43;.e(Lvu1;)V to reset stall/retry state on explicit channel selection.
+        ChannelOpenFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static {p0, p1}, $RESILIENCE_CLASS->onChannelOpen(Ljava/lang/Object;Ljava/lang/Object;)V
+            """
+        )
     }
 }

@@ -34,6 +34,8 @@ public final class QuickIptvPlaybackResilience {
     private static final int STATE_READY = 3;
     private static final int STATE_ENDED = 4;
 
+    private static final long TIME_UNSET = Long.MIN_VALUE + 1L; // C.TIME_UNSET (0x8000000000000001L)
+
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static final Object LOCK = new Object();
     private static final WeakHashMap<Object, PlayerState> STATES = new WeakHashMap<>();
@@ -42,9 +44,12 @@ public final class QuickIptvPlaybackResilience {
     private static volatile boolean reflectionReady = false;
     private static Field fC33Player;
     private static Field fC33Url;
+    private static Field fC33RetryCount;
+    private static Field fC33SeekCount;
     private static Field fC33Active;
     private static Field fC33Released;
     private static Method mC33CancelRetry;
+    private static Method mC33PlayUrl;
     private static Method mC33Reconnect;
 
     private static Method mPlayerGetState;
@@ -66,6 +71,7 @@ public final class QuickIptvPlaybackResilience {
         boolean reconnectScheduled = false;
         boolean userPaused = false;
         boolean wasFrozen = false;
+        boolean hasStartedPlayback = false;
         Runnable watchdogRunnable;
         Runnable reconnectRunnable;
         Runnable stableResetRunnable;
@@ -114,6 +120,45 @@ public final class QuickIptvPlaybackResilience {
         Log.i(TAG, "Playback resilience attached to player controller");
     }
 
+    public static void onChannelOpen(Object n43Obj, Object vu1Obj) {
+        if (n43Obj == null) {
+            return;
+        }
+        try {
+            Object c33Obj = n43Obj.getClass().getField("c").get(n43Obj);
+            if (c33Obj == null) {
+                return;
+            }
+            ensureReflection(c33Obj);
+            PlayerState state = getOrCreateState(c33Obj);
+            String url = null;
+            if (vu1Obj != null) {
+                Object rawUrl = vu1Obj.getClass().getField("c").get(vu1Obj);
+                if (rawUrl instanceof String) {
+                    url = (String) rawUrl;
+                }
+            }
+            synchronized (LOCK) {
+                if (url != null) {
+                    state.lastUrl = url;
+                }
+                state.lastPosMs = -1L;
+                state.lastBufPosMs = -1L;
+                state.stallTicks = 0;
+                state.reconnectAttempts = 0;
+                state.userPaused = false;
+                state.wasFrozen = false;
+                state.hasStartedPlayback = false;
+                state.reconnectScheduled = false;
+                if (state.reconnectRunnable != null) {
+                    MAIN_HANDLER.removeCallbacks(state.reconnectRunnable);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "onChannelOpen failed: " + t.getMessage());
+        }
+    }
+
     public static void onPlayUrl(Object c33Obj, String url) {
         if (c33Obj == null) {
             return;
@@ -146,7 +191,11 @@ public final class QuickIptvPlaybackResilience {
         PlayerState state = getOrCreateState(c33Obj);
 
         if (playbackState == STATE_READY || playbackState == STATE_BUFFERING) {
-            if (isActivePlayback(c33Obj) && isPlayWhenReady(c33Obj) && !isUserPaused(state)) {
+            boolean shouldWatch;
+            synchronized (LOCK) {
+                shouldWatch = !state.userPaused && (isPlayWhenReady(c33Obj) || state.hasStartedPlayback);
+            }
+            if (isActivePlayback(c33Obj) && shouldWatch) {
                 startWatchdog(state);
             } else {
                 cancelWatchdog(state);
@@ -156,7 +205,7 @@ public final class QuickIptvPlaybackResilience {
 
         if (playbackState == STATE_ENDED) {
             cancelWatchdog(state);
-            if (isActivePlayback(c33Obj) && isPlayWhenReady(c33Obj) && !isUserPaused(state)) {
+            if (isActivePlayback(c33Obj) && !isUserPaused(state)) {
                 scheduleReconnect(state, "unexpected STATE_ENDED");
             }
             return;
@@ -164,6 +213,13 @@ public final class QuickIptvPlaybackResilience {
 
         if (playbackState == STATE_IDLE) {
             cancelWatchdog(state);
+            boolean shouldRecoverIdle;
+            synchronized (LOCK) {
+                shouldRecoverIdle = state.hasStartedPlayback && !state.userPaused;
+            }
+            if (shouldRecoverIdle && isActivePlayback(c33Obj)) {
+                scheduleReconnect(state, "unexpected STATE_IDLE");
+            }
         }
     }
 
@@ -180,6 +236,7 @@ public final class QuickIptvPlaybackResilience {
             }
             if (isPlaying) {
                 state.userPaused = false;
+                state.hasStartedPlayback = true;
                 state.stallTicks = 0;
                 if (state.reconnectAttempts > 0) {
                     if (state.stableResetRunnable == null) {
@@ -202,7 +259,7 @@ public final class QuickIptvPlaybackResilience {
             if (isActivePlayback(c33Obj)) {
                 startWatchdog(state);
             }
-        } else if (!isPlayWhenReady(c33Obj)) {
+        } else if (isUserPaused(state)) {
             cancelWatchdog(state);
         } else if (isActivePlayback(c33Obj)) {
             int pbState = getPlaybackState(c33Obj);
@@ -234,8 +291,10 @@ public final class QuickIptvPlaybackResilience {
         boolean shouldRecoverNow = false;
         synchronized (LOCK) {
             state.userPaused = false;
+            boolean posStalled = state.lastPosMs >= 0L && getCurrentPosition(c33Obj) <= state.lastPosMs;
             boolean frozen = state.wasFrozen
                 || state.stallTicks > 0
+                || posStalled
                 || state.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS;
             if (frozen && isActivePlayback(c33Obj)) {
                 state.wasFrozen = false;
@@ -249,8 +308,11 @@ public final class QuickIptvPlaybackResilience {
             }
         }
 
-        if (!shouldRecoverNow && isActivePlayback(c33Obj) && getPlaybackState(c33Obj) == STATE_ENDED) {
-            shouldRecoverNow = true;
+        if (!shouldRecoverNow && isActivePlayback(c33Obj)) {
+            int pbState = getPlaybackState(c33Obj);
+            if (pbState == STATE_ENDED || pbState == STATE_IDLE) {
+                shouldRecoverNow = true;
+            }
         }
 
         if (shouldRecoverNow) {
@@ -332,7 +394,15 @@ public final class QuickIptvPlaybackResilience {
 
     private static void onWatchdogTick(PlayerState state) {
         Object c33Obj = state.c33Ref.get();
-        if (c33Obj == null || !isActivePlayback(c33Obj) || !isPlayWhenReady(c33Obj) || isUserPaused(state)) {
+        if (c33Obj == null || !isActivePlayback(c33Obj) || isUserPaused(state)) {
+            cancelWatchdog(state);
+            return;
+        }
+        boolean allowWatch;
+        synchronized (LOCK) {
+            allowWatch = isPlayWhenReady(c33Obj) || state.hasStartedPlayback;
+        }
+        if (!allowWatch) {
             cancelWatchdog(state);
             return;
         }
@@ -438,7 +508,17 @@ public final class QuickIptvPlaybackResilience {
             if (mC33CancelRetry != null) {
                 mC33CancelRetry.invoke(c33Obj);
             }
-            if (mC33Reconnect != null) {
+            if (fC33RetryCount != null) {
+                fC33RetryCount.setInt(c33Obj, 0);
+            }
+            if (fC33SeekCount != null) {
+                fC33SeekCount.setInt(c33Obj, 0);
+            }
+            Object urlObj = fC33Url != null ? fC33Url.get(c33Obj) : null;
+            if (urlObj instanceof String && !((String) urlObj).isEmpty() && mC33PlayUrl != null) {
+                Log.i(TAG, "Executing full stream reload with TIME_UNSET");
+                mC33PlayUrl.invoke(c33Obj, (String) urlObj, TIME_UNSET);
+            } else if (mC33Reconnect != null) {
                 Log.i(TAG, "Executing stream reconnect now");
                 mC33Reconnect.invoke(c33Obj);
             }
@@ -524,9 +604,12 @@ public final class QuickIptvPlaybackResilience {
                 Class<?> c33Cls = c33Obj.getClass();
                 fC33Player = c33Cls.getField("c");
                 fC33Url = c33Cls.getField("h");
+                fC33RetryCount = c33Cls.getField("i");
+                fC33SeekCount = c33Cls.getField("j");
                 fC33Active = c33Cls.getField("l");
                 fC33Released = c33Cls.getField("n");
                 mC33CancelRetry = c33Cls.getMethod("a");
+                mC33PlayUrl = c33Cls.getMethod("b", String.class, long.class);
                 mC33Reconnect = c33Cls.getMethod("c");
 
                 Object player = fC33Player.get(c33Obj);

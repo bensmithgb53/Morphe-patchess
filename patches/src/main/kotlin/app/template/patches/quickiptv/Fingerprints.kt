@@ -129,3 +129,17 @@ internal object PlayerSetPlayWhenReadyFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("Z")
 )
+
+internal object ChannelOpenFingerprint : Fingerprint(
+    definingClass = "Ln43;",
+    name = "e",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf("Lvu1;"),
+    filters = listOf(
+        methodCall(
+            definingClass = "Lc33;",
+            name = "b"
+        )
+    )
+)
