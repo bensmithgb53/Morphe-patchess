@@ -94,5 +94,22 @@ val quickIptvPlaybackResiliencePatch = patch(
                 invoke-static {p0, p1}, $RESILIENCE_CLASS->onChannelOpen(Ljava/lang/Object;Ljava/lang/Object;)V
             """
         )
+
+        // 8. Parse #EXTVLCOPT:http-user-agent / http-cookie in M3U parser (Lfh1;.j) and apply per-stream in Lso0;.w.
+        val m3uCharAtIndex = M3uParserFingerprint.instructionMatches[1].index
+        M3uParserFingerprint.method.addInstructions(
+            m3uCharAtIndex,
+            """
+                invoke-static {v11}, $RESILIENCE_CLASS->onM3uLine(Ljava/lang/String;)V
+            """
+        )
+
+        val setRedirectsIndex = HttpDataSourceOpenConnectionFingerprint.instructionMatches.last().index
+        HttpDataSourceOpenConnectionFingerprint.method.addInstructions(
+            setRedirectsIndex,
+            """
+                invoke-static {v5}, $RESILIENCE_CLASS->applyStreamHeaders(Ljava/net/HttpURLConnection;)V
+            """
+        )
     }
 }

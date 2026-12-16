@@ -11,7 +11,11 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 @SuppressWarnings("unused")
 public final class QuickIptvPlaybackResilience {
@@ -40,6 +44,9 @@ public final class QuickIptvPlaybackResilience {
     private static final Object LOCK = new Object();
     private static final WeakHashMap<Object, PlayerState> STATES = new WeakHashMap<>();
     private static final WeakHashMap<Object, WeakReference<Object>> PLAYER_TO_C33 = new WeakHashMap<>();
+    private static final ConcurrentHashMap<String, String[]> STREAM_HEADERS = new ConcurrentHashMap<>();
+    private static final ThreadLocal<String[]> PENDING_EXTVLCOPT = new ThreadLocal<>();
+    private static volatile String activeStreamUrl = null;
 
     private static volatile boolean reflectionReady = false;
     private static Field fC33Player;
@@ -120,6 +127,84 @@ public final class QuickIptvPlaybackResilience {
         Log.i(TAG, "Playback resilience attached to player controller");
     }
 
+    public static void onM3uLine(String line) {
+        if (line == null || line.isEmpty()) {
+            return;
+        }
+        String lower = line.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("#extinf:")) {
+            PENDING_EXTVLCOPT.remove();
+            return;
+        }
+        if (lower.startsWith("#extvlcopt:")) {
+            String opt = line.substring("#EXTVLCOPT:".length()).trim();
+            String optLower = opt.toLowerCase(Locale.ROOT);
+            String[] pending = PENDING_EXTVLCOPT.get();
+            if (pending == null) {
+                pending = new String[2];
+                PENDING_EXTVLCOPT.set(pending);
+            }
+            if (optLower.startsWith("http-user-agent=")) {
+                String ua = opt.substring("http-user-agent=".length()).trim();
+                if (!ua.isEmpty()) {
+                    pending[0] = ua;
+                }
+            } else if (optLower.startsWith("http-cookie=")) {
+                String cookie = opt.substring("http-cookie=".length()).trim();
+                if (!cookie.isEmpty()) {
+                    pending[1] = cookie;
+                }
+            }
+            return;
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            String[] pending = PENDING_EXTVLCOPT.get();
+            if (pending != null) {
+                PENDING_EXTVLCOPT.remove();
+                if (pending[0] != null || pending[1] != null) {
+                    STREAM_HEADERS.put(line, pending);
+                }
+            }
+        }
+    }
+
+    public static void applyStreamHeaders(HttpURLConnection conn) {
+        if (conn == null) {
+            return;
+        }
+        URL urlObj = conn.getURL();
+        if (urlObj == null) {
+            return;
+        }
+        String reqUrl = urlObj.toString();
+        String[] headers = STREAM_HEADERS.get(reqUrl);
+        if (headers == null) {
+            String active = activeStreamUrl;
+            if (active != null && isSameHost(reqUrl, active)) {
+                headers = STREAM_HEADERS.get(active);
+            }
+        }
+        if (headers == null) {
+            return;
+        }
+        if (headers[0] != null && !headers[0].isEmpty()) {
+            conn.setRequestProperty("User-Agent", headers[0]);
+        }
+        if (headers[1] != null && !headers[1].isEmpty()) {
+            conn.setRequestProperty("Cookie", headers[1]);
+        }
+    }
+
+    private static boolean isSameHost(String urlA, String urlB) {
+        try {
+            String hostA = new URL(urlA).getHost();
+            String hostB = new URL(urlB).getHost();
+            return hostA != null && hostA.equalsIgnoreCase(hostB);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static void onChannelOpen(Object n43Obj, Object vu1Obj) {
         if (n43Obj == null) {
             return;
@@ -141,6 +226,7 @@ public final class QuickIptvPlaybackResilience {
             synchronized (LOCK) {
                 if (url != null) {
                     state.lastUrl = url;
+                    activeStreamUrl = url;
                 }
                 state.lastPosMs = -1L;
                 state.lastBufPosMs = -1L;
@@ -165,6 +251,9 @@ public final class QuickIptvPlaybackResilience {
         }
         ensureReflection(c33Obj);
         PlayerState state = getOrCreateState(c33Obj);
+        if (url != null) {
+            activeStreamUrl = url;
+        }
         synchronized (LOCK) {
             boolean urlChanged = url != null && !url.equals(state.lastUrl);
             state.lastUrl = url;
@@ -472,9 +561,13 @@ public final class QuickIptvPlaybackResilience {
             long now = SystemClock.uptimeMillis();
             long elapsedSinceLast = now - state.lastReconnectAtMs;
             int idx = Math.min(state.reconnectAttempts, BACKOFF_MS.length - 1);
-            delayMs = BACKOFF_MS[idx];
-            if (elapsedSinceLast < MIN_RECONNECT_GAP_MS) {
-                delayMs = Math.max(delayMs, MIN_RECONNECT_GAP_MS - elapsedSinceLast);
+            if (state.reconnectAttempts == 0 && "unexpected STATE_ENDED".equals(reason) && elapsedSinceLast >= MIN_RECONNECT_GAP_MS) {
+                delayMs = 0L;
+            } else {
+                delayMs = BACKOFF_MS[idx];
+                if (elapsedSinceLast < MIN_RECONNECT_GAP_MS) {
+                    delayMs = Math.max(delayMs, MIN_RECONNECT_GAP_MS - elapsedSinceLast);
+                }
             }
             state.reconnectAttempts++;
             attempt = state.reconnectAttempts;

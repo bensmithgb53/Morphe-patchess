@@ -143,3 +143,30 @@ internal object ChannelOpenFingerprint : Fingerprint(
         )
     )
 )
+
+internal object M3uParserFingerprint : Fingerprint(
+    definingClass = "Lfh1;",
+    name = "j",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
+    returnType = "Lo43;",
+    parameters = listOf("Ljava/io/InputStream;", "Ljava/lang/String;", "Ljava/lang/String;"),
+    filters = listOf(
+        methodCall(
+            definingClass = "Ljava/lang/String;",
+            name = "charAt"
+        )
+    )
+)
+
+internal object HttpDataSourceOpenConnectionFingerprint : Fingerprint(
+    definingClass = "Lso0;",
+    name = "w",
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "Ljava/net/HttpURLConnection;",
+    filters = listOf(
+        methodCall(
+            definingClass = "Ljava/net/HttpURLConnection;",
+            name = "setInstanceFollowRedirects"
+        )
+    )
+)
