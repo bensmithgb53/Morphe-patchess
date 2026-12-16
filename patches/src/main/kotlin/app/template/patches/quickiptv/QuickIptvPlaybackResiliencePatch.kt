@@ -74,5 +74,17 @@ val quickIptvPlaybackResiliencePatch = patch(
                 nop
             """
         )
+
+        // 6. Hook Lq41;.P(Z)V (setPlayWhenReady) when concrete so manual Play while frozen triggers immediate reconnect.
+        //    (If Lq41; is an interface, QuickIptvPlaybackResilience.onPlayerControllerCreated wraps c33.c in a Proxy.)
+        val setPlayWhenReadyMethod = PlayerSetPlayWhenReadyFingerprint.methodOrNull
+        if (setPlayWhenReadyMethod?.implementation != null) {
+            setPlayWhenReadyMethod.addInstructions(
+                0,
+                """
+                    invoke-static {p0, p1}, $RESILIENCE_CLASS->onSetPlayWhenReady(Ljava/lang/Object;Z)V
+                """
+            )
+        }
     }
 }

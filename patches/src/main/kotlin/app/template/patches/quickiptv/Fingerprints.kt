@@ -122,3 +122,10 @@ internal object PlayerListenerOnPlayerErrorFingerprint : Fingerprint(
         )
     )
 )
+
+internal object PlayerSetPlayWhenReadyFingerprint : Fingerprint(
+    definingClass = "Lq41;",
+    name = "P",
+    returnType = "V",
+    parameters = listOf("Z")
+)
