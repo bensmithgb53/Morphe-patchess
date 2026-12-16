@@ -152,8 +152,8 @@ internal object M3uParserFingerprint : Fingerprint(
     parameters = listOf("Ljava/io/InputStream;", "Ljava/lang/String;", "Ljava/lang/String;"),
     filters = listOf(
         methodCall(
-            definingClass = "Ljava/lang/String;",
-            name = "charAt"
+            definingClass = "Lt24;",
+            name = "L0"
         )
     )
 )

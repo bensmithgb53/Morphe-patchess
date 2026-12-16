@@ -96,9 +96,9 @@ val quickIptvPlaybackResiliencePatch = patch(
         )
 
         // 8. Parse #EXTVLCOPT:http-user-agent / http-cookie in M3U parser (Lfh1;.j) and apply per-stream in Lso0;.w.
-        val m3uCharAtIndex = M3uParserFingerprint.instructionMatches[1].index
+        val m3uLineIndex = M3uParserFingerprint.instructionMatches.first().index + 4
         M3uParserFingerprint.method.addInstructions(
-            m3uCharAtIndex,
+            m3uLineIndex,
             """
                 invoke-static {v11}, $RESILIENCE_CLASS->onM3uLine(Ljava/lang/String;)V
             """
