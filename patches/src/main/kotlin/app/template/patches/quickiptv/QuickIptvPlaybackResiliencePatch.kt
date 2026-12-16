@@ -37,11 +37,12 @@ val quickIptvPlaybackResiliencePatch = patch(
             """
         )
 
-        // 2. Track channel switches / reconnects in Lc33;.b(Ljava/lang/String;J)V.
+        // 2. Track channel switches / reconnects in Lc33;.b(Ljava/lang/String;J)V and route .ts streams via localhost stitching proxy.
         PlayerControllerPlayUrlFingerprint.method.addInstructions(
             0,
             """
-                invoke-static {p0, p1}, $RESILIENCE_CLASS->onPlayUrl(Ljava/lang/Object;Ljava/lang/String;)V
+                invoke-static {p0, p1}, $RESILIENCE_CLASS->onPlayUrl(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
+                move-result-object p1
             """
         )
 

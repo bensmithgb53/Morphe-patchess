@@ -168,6 +168,20 @@ public final class QuickIptvPlaybackResilience {
         }
     }
 
+    static String[] getStreamHeaders(String url) {
+        if (url == null) {
+            return null;
+        }
+        String[] headers = STREAM_HEADERS.get(url);
+        if (headers == null) {
+            String active = activeStreamUrl;
+            if (active != null && isSameHost(url, active)) {
+                headers = STREAM_HEADERS.get(active);
+            }
+        }
+        return headers;
+    }
+
     public static void applyStreamHeaders(HttpURLConnection conn) {
         if (conn == null) {
             return;
@@ -245,9 +259,9 @@ public final class QuickIptvPlaybackResilience {
         }
     }
 
-    public static void onPlayUrl(Object c33Obj, String url) {
+    public static String onPlayUrl(Object c33Obj, String url) {
         if (c33Obj == null) {
-            return;
+            return url;
         }
         ensureReflection(c33Obj);
         PlayerState state = getOrCreateState(c33Obj);
@@ -270,6 +284,7 @@ public final class QuickIptvPlaybackResilience {
                 state.reconnectAttempts = 0;
             }
         }
+        return QuickIptvStreamProxy.maybeProxyUrl(url);
     }
 
     public static void onPlaybackStateChanged(Object c33Obj, int playbackState) {
@@ -374,6 +389,8 @@ public final class QuickIptvPlaybackResilience {
                 synchronized (LOCK) {
                     state.userPaused = true;
                 }
+            } else {
+                QuickIptvStreamProxy.cancelActiveSession();
             }
             cancelWatchdog(state);
             return;
