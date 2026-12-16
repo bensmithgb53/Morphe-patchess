@@ -50,7 +50,9 @@ final class QuickIptvStreamProxy {
         volatile HttpURLConnection activeConn;
         long maxOutAudioPts90k = -1L;
         long ptsOffset90k = 0L;
+        int videoPid = -1;
         boolean needCalibration = false;
+        boolean waitForVideoPusi = false;
         final List<byte[]> preCalibPackets = new ArrayList<>();
 
         ProxySession(String sid, String originalUrl) {
@@ -236,6 +238,7 @@ final class QuickIptvStreamProxy {
 
                     if (headersSent) {
                         session.needCalibration = (session.maxOutAudioPts90k >= 0L);
+                        session.waitForVideoPusi = true;
                         session.preCalibPackets.clear();
                     }
                     long streamedBytes = pumpTsStream(conn.getInputStream(), clientOut, session);
@@ -331,9 +334,11 @@ final class QuickIptvStreamProxy {
                             session.needCalibration = false;
                             for (int p = 0; p < session.preCalibPackets.size(); p++) {
                                 byte[] queued = session.preCalibPackets.get(p);
-                                rewriteTsTimestamps(queued, session);
-                                writePacket(clientOut, queued);
-                                totalForwarded += TS_PACKET_SIZE;
+                                if (shouldForwardPacket(queued, session)) {
+                                    rewriteTsTimestamps(queued, session);
+                                    writePacket(clientOut, queued);
+                                    totalForwarded += TS_PACKET_SIZE;
+                                }
                             }
                             session.preCalibPackets.clear();
                         } else if (session.preCalibPackets.size() < 256) {
@@ -347,16 +352,20 @@ final class QuickIptvStreamProxy {
                             session.needCalibration = false;
                             for (int p = 0; p < session.preCalibPackets.size(); p++) {
                                 byte[] queued = session.preCalibPackets.get(p);
-                                rewriteTsTimestamps(queued, session);
-                                writePacket(clientOut, queued);
-                                totalForwarded += TS_PACKET_SIZE;
+                                if (shouldForwardPacket(queued, session)) {
+                                    rewriteTsTimestamps(queued, session);
+                                    writePacket(clientOut, queued);
+                                    totalForwarded += TS_PACKET_SIZE;
+                                }
                             }
                             session.preCalibPackets.clear();
                         }
                     }
-                    rewriteTsTimestamps(packet, session);
-                    writePacket(clientOut, packet);
-                    totalForwarded += TS_PACKET_SIZE;
+                    if (shouldForwardPacket(packet, session)) {
+                        rewriteTsTimestamps(packet, session);
+                        writePacket(clientOut, packet);
+                        totalForwarded += TS_PACKET_SIZE;
+                    }
                     packetFill = 0;
                 }
             }
@@ -432,6 +441,9 @@ final class QuickIptvStreamProxy {
         if (!isAudio && !isVideo) {
             return;
         }
+        if (isVideo && session.videoPid < 0) {
+            session.videoPid = ((pkt[1] & 0x1F) << 8) | (pkt[2] & 0xFF);
+        }
         int ptsDtsFlags = (pkt[payloadStart + 7] & 0xC0) >>> 6;
         if ((ptsDtsFlags & 0x02) != 0 && payloadStart + 14 <= TS_PACKET_SIZE) {
             long rawPts = readPesTs(pkt, payloadStart + 9);
@@ -487,18 +499,38 @@ final class QuickIptvStreamProxy {
     }
 
     private static int findTsSync(byte[] buf, int len) {
-        for (int i = 0; i < len; i++) {
-            if (buf[i] == 0x47) {
-                if (i + TS_PACKET_SIZE < len) {
-                    if (buf[i + TS_PACKET_SIZE] == 0x47) {
-                        return i;
-                    }
-                } else {
-                    return i;
-                }
+        int limit = len - TS_PACKET_SIZE;
+        for (int i = 0; i < limit; i++) {
+            if (buf[i] == 0x47 && buf[i + TS_PACKET_SIZE] == 0x47) {
+                return i;
             }
         }
         return -1;
+    }
+
+    private static boolean shouldForwardPacket(byte[] pkt, ProxySession session) {
+        if (!session.waitForVideoPusi) {
+            return true;
+        }
+        int pid = ((pkt[1] & 0x1F) << 8) | (pkt[2] & 0xFF);
+        if (pid == 0 || pid == 0x1FFF) {
+            return true;
+        }
+        boolean hasPusi = (pkt[1] & 0x40) != 0;
+        if (!hasPusi) {
+            return session.videoPid < 0 || pid != session.videoPid;
+        }
+        int afc = (pkt[3] & 0x30) >>> 4;
+        int payloadStart = ((afc & 0x02) != 0) ? (5 + (pkt[4] & 0xFF)) : 4;
+        if ((afc & 0x01) != 0 && payloadStart + 4 <= TS_PACKET_SIZE
+            && pkt[payloadStart] == 0x00 && pkt[payloadStart + 1] == 0x00 && pkt[payloadStart + 2] == 0x01) {
+            int streamId = pkt[payloadStart + 3] & 0xFF;
+            if (streamId >= 0xE0 && streamId <= 0xEF) {
+                session.videoPid = pid;
+                session.waitForVideoPusi = false;
+            }
+        }
+        return true;
     }
 
     private static HttpURLConnection openUpstream(String startUrl) throws IOException {
