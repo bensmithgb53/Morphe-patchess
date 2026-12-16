@@ -46,7 +46,7 @@ public final class QuickIptvPlaybackResilience {
     private static Field fC33Url;
     private static Field fC33RetryCount;
     private static Field fC33SeekCount;
-    private static Field fC33Active;
+    private static Field fC33PausedInBg;
     private static Field fC33Released;
     private static Method mC33CancelRetry;
     private static Method mC33PlayUrl;
@@ -281,8 +281,10 @@ public final class QuickIptvPlaybackResilience {
         PlayerState state = getOrCreateState(c33Obj);
 
         if (!playWhenReady) {
-            synchronized (LOCK) {
-                state.userPaused = true;
+            if (!isPausedInBackground(c33Obj)) {
+                synchronized (LOCK) {
+                    state.userPaused = true;
+                }
             }
             cancelWatchdog(state);
             return;
@@ -606,7 +608,7 @@ public final class QuickIptvPlaybackResilience {
                 fC33Url = c33Cls.getField("h");
                 fC33RetryCount = c33Cls.getField("i");
                 fC33SeekCount = c33Cls.getField("j");
-                fC33Active = c33Cls.getField("l");
+                fC33PausedInBg = c33Cls.getField("l");
                 fC33Released = c33Cls.getField("n");
                 mC33CancelRetry = c33Cls.getMethod("a");
                 mC33PlayUrl = c33Cls.getMethod("b", String.class, long.class);
@@ -627,15 +629,23 @@ public final class QuickIptvPlaybackResilience {
         }
     }
 
+    private static boolean isPausedInBackground(Object c33Obj) {
+        try {
+            return fC33PausedInBg != null && fC33PausedInBg.getBoolean(c33Obj);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static boolean isActivePlayback(Object c33Obj) {
         try {
-            if (fC33Url == null || fC33Active == null || fC33Released == null) {
+            if (fC33Url == null || fC33PausedInBg == null || fC33Released == null) {
                 return false;
             }
             Object url = fC33Url.get(c33Obj);
-            boolean active = fC33Active.getBoolean(c33Obj);
+            boolean pausedInBg = fC33PausedInBg.getBoolean(c33Obj);
             boolean released = fC33Released.getBoolean(c33Obj);
-            return url != null && active && !released;
+            return url != null && !pausedInBg && !released;
         } catch (Throwable t) {
             return false;
         }
