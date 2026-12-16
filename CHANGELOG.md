@@ -1,3 +1,9 @@
+## [1.8.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.5...v1.8.0) (2026-12-16)
+
+### ✨ New Features
+
+* add localhost MPEG-TS stitching proxy for seamless reconnects ([14dc47f](https://github.com/bensmithgb53/Morphe-patchess/commit/14dc47fd28e136b72a30b7e6532ac95cd642c14e))
+
 ## [1.7.5](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.4...v1.7.5) (2026-12-16)
 
 ### 🐛 Bug Fixes
