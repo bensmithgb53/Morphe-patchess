@@ -1,3 +1,9 @@
+## [1.7.1](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.0...v1.7.1) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* monitor STATE_READY stalls and recover on manual Play ([9d92384](https://github.com/bensmithgb53/Morphe-patchess/commit/9d92384a589165f042879b8b828ecc3e269106ba))
+
 ## [1.7.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.6.0...v1.7.0) (2026-12-16)
 
 ### ✨ New Features
