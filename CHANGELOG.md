@@ -1,3 +1,9 @@
+## [1.7.2](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.1...v1.7.2) (2026-12-16)
+
+### 🐛 Bug Fixes
+
+* reload live streams with TIME_UNSET and hook channel-open path ([c43cf49](https://github.com/bensmithgb53/Morphe-patchess/commit/c43cf49f3313a8278379baf33f4424bc756621a4))
+
 ## [1.7.1](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.0...v1.7.1) (2026-12-16)
 
 ### 🐛 Bug Fixes
