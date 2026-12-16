@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-16T21:16:16",
-  "description": "## [1.7.5](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.4...v1.7.5) (2026-12-16)\n\n### 🐛 Bug Fixes\n\n* use Lt24.L0 first match + 4 for M3uParserFingerprint ([ec73db9](https://github.com/bensmithgb53/Morphe-patchess/commit/ec73db9932eabba1f2efbb5ca513ea7b9f3d345c))",
-  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.7.5/patches-1.7.5.mpp",
+  "created_at": "2026-12-16T21:41:23",
+  "description": "## [1.8.0](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.7.5...v1.8.0) (2026-12-16)\n\n### ✨ New Features\n\n* add localhost MPEG-TS stitching proxy for seamless reconnects ([14dc47f](https://github.com/bensmithgb53/Morphe-patchess/commit/14dc47fd28e136b72a30b7e6532ac95cd642c14e))",
+  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.8.0/patches-1.8.0.mpp",
   "signature_download_url": "",
-  "version": "1.7.5"
+  "version": "1.8.0"
 }
