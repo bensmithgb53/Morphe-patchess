@@ -1,3 +1,9 @@
+## [1.8.5](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.4...v1.8.5) (2026-12-17)
+
+### 🐛 Bug Fixes
+
+* skip already-played ring-buffer overlap when stitching TS streams ([172be49](https://github.com/bensmithgb53/Morphe-patchess/commit/172be49402427e8182275ae2875bdb8dbbe6ad52))
+
 ## [1.8.4](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.3...v1.8.4) (2026-12-17)
 
 ### 🐛 Bug Fixes
