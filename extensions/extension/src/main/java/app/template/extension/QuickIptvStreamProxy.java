@@ -34,8 +34,8 @@ final class QuickIptvStreamProxy {
     private static final int MAX_REDIRECTS = 5;
     private static final int MAX_CONSECUTIVE_RECONNECTS = 5;
     private static final long[] RECONNECT_DELAYS_MS = {0L, 250L, 750L, 1500L, 3000L};
-    private static final long OVERLAP_WINDOW_90K = 45L * 90000L; // max 45s ring-buffer overlap to skip
-    private static final int MAX_SKIP_OVERLAP_PACKETS = 65536; // ~12.3 MB safety cap
+    private static final long OVERLAP_WINDOW_90K = 60L * 90000L; // max 60s ring-buffer overlap to skip
+    private static final int MAX_SKIP_OVERLAP_PACKETS = 262144; // ~49.2 MB safety cap for HD bursts
 
     private static final Object START_LOCK = new Object();
     private static volatile ServerSocket serverSocket;
