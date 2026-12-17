@@ -341,14 +341,18 @@ final class QuickIptvStreamProxy {
                                 }
                             }
                             session.preCalibPackets.clear();
-                        } else if (session.preCalibPackets.size() < 256) {
+                        } else if (session.preCalibPackets.size() < 4096) {
                             byte[] copyPkt = new byte[TS_PACKET_SIZE];
                             System.arraycopy(packet, 0, copyPkt, 0, TS_PACKET_SIZE);
                             session.preCalibPackets.add(copyPkt);
                             packetFill = 0;
                             continue;
                         } else {
-                            // Fallback if stream has no audio in first 256 packets
+                            // Fallback if stream has no audio in first 4096 packets: calibrate on first video/PCR PTS
+                            long anyPts = findAnyPesPts(packet);
+                            if (anyPts >= 0L) {
+                                session.ptsOffset90k = (session.maxOutAudioPts90k + STITCH_GAP_90K - anyPts) & TS_33BIT_MASK;
+                            }
                             session.needCalibration = false;
                             for (int p = 0; p < session.preCalibPackets.size(); p++) {
                                 byte[] queued = session.preCalibPackets.get(p);
@@ -404,6 +408,29 @@ final class QuickIptvStreamProxy {
         }
         int streamId = pkt[payloadStart + 3] & 0xFF;
         if (streamId != 0xBD && (streamId < 0xC0 || streamId > 0xDF)) {
+            return -1L;
+        }
+        int ptsDtsFlags = (pkt[payloadStart + 7] & 0xC0) >>> 6;
+        if ((ptsDtsFlags & 0x02) == 0) {
+            return -1L;
+        }
+        return readPesTs(pkt, payloadStart + 9);
+    }
+
+    private static long findAnyPesPts(byte[] pkt) {
+        int afc = (pkt[3] & 0x30) >>> 4;
+        int payloadStart = 4;
+        if ((afc & 0x02) != 0) {
+            payloadStart = 5 + (pkt[4] & 0xFF);
+        }
+        if ((afc & 0x01) == 0 || (pkt[1] & 0x40) == 0 || payloadStart + 14 > TS_PACKET_SIZE) {
+            return -1L;
+        }
+        if (pkt[payloadStart] != 0x00 || pkt[payloadStart + 1] != 0x00 || pkt[payloadStart + 2] != 0x01) {
+            return -1L;
+        }
+        int streamId = pkt[payloadStart + 3] & 0xFF;
+        if (streamId != 0xBD && (streamId < 0xC0 || streamId > 0xEF)) {
             return -1L;
         }
         int ptsDtsFlags = (pkt[payloadStart + 7] & 0xC0) >>> 6;
