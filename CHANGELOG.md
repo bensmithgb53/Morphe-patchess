@@ -1,3 +1,9 @@
+## [1.8.4](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.3...v1.8.4) (2026-12-17)
+
+### 🐛 Bug Fixes
+
+* raise stitch pre-calibration buffer to 4096 packets with fallback PTS ([10cb12d](https://github.com/bensmithgb53/Morphe-patchess/commit/10cb12d94273b040d43fbee41e456af3535ec1a8))
+
 ## [1.8.3](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.2...v1.8.3) (2026-12-16)
 
 ### 🐛 Bug Fixes
