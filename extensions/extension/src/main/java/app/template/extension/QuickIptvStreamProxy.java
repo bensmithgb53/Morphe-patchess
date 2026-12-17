@@ -34,6 +34,8 @@ final class QuickIptvStreamProxy {
     private static final int MAX_REDIRECTS = 5;
     private static final int MAX_CONSECUTIVE_RECONNECTS = 5;
     private static final long[] RECONNECT_DELAYS_MS = {0L, 250L, 750L, 1500L, 3000L};
+    private static final long OVERLAP_WINDOW_90K = 45L * 90000L; // max 45s ring-buffer overlap to skip
+    private static final int MAX_SKIP_OVERLAP_PACKETS = 65536; // ~12.3 MB safety cap
 
     private static final Object START_LOCK = new Object();
     private static volatile ServerSocket serverSocket;
@@ -49,8 +51,11 @@ final class QuickIptvStreamProxy {
         volatile boolean cancelled = false;
         volatile HttpURLConnection activeConn;
         long maxOutAudioPts90k = -1L;
+        long maxRawAudioPts90k = -1L;
         long ptsOffset90k = 0L;
         int videoPid = -1;
+        boolean skipOverlap = false;
+        int skipOverlapPackets = 0;
         boolean needCalibration = false;
         boolean waitForVideoPusi = false;
         final List<byte[]> preCalibPackets = new ArrayList<>();
@@ -237,6 +242,8 @@ final class QuickIptvStreamProxy {
                     }
 
                     if (headersSent) {
+                        session.skipOverlap = (session.maxRawAudioPts90k >= 0L);
+                        session.skipOverlapPackets = 0;
                         session.needCalibration = (session.maxOutAudioPts90k >= 0L);
                         session.waitForVideoPusi = true;
                         session.preCalibPackets.clear();
@@ -326,6 +333,34 @@ final class QuickIptvStreamProxy {
                         packetFill = 0;
                         synced = false;
                         break;
+                    }
+                    if (session.skipOverlap) {
+                        long audioRawPts = findAudioPesPts(packet);
+                        if (audioRawPts >= 0L) {
+                            boolean isBehind = isNewer33Bit(session.maxRawAudioPts90k, audioRawPts);
+                            long behind90k = (session.maxRawAudioPts90k - audioRawPts) & TS_33BIT_MASK;
+                            long ahead90k = (audioRawPts - session.maxRawAudioPts90k) & TS_33BIT_MASK;
+                            if (isBehind && behind90k <= OVERLAP_WINDOW_90K) {
+                                session.skipOverlapPackets++;
+                                packetFill = 0;
+                                continue;
+                            }
+                            session.skipOverlap = false;
+                            if (isBehind || ahead90k > OVERLAP_WINDOW_90K) {
+                                // Upstream PTS clock reset; track new clock from here.
+                                session.maxRawAudioPts90k = audioRawPts;
+                            }
+                            if (session.skipOverlapPackets > 0) {
+                                Log.i(TAG, "Skipped " + session.skipOverlapPackets + " overlap TS packets on stitch");
+                            }
+                        } else if (session.skipOverlapPackets < MAX_SKIP_OVERLAP_PACKETS) {
+                            session.skipOverlapPackets++;
+                            packetFill = 0;
+                            continue;
+                        } else {
+                            session.skipOverlap = false;
+                            Log.w(TAG, "Overlap skip cap reached (" + session.skipOverlapPackets + " packets), resuming");
+                        }
                     }
                     if (session.needCalibration) {
                         long audioRawPts = findAudioPesPts(packet);
@@ -478,8 +513,13 @@ final class QuickIptvStreamProxy {
             if (session.ptsOffset90k != 0L) {
                 writePesTs(pkt, payloadStart + 9, outPts);
             }
-            if (isAudio && (session.maxOutAudioPts90k < 0L || isNewer33Bit(outPts, session.maxOutAudioPts90k))) {
-                session.maxOutAudioPts90k = outPts;
+            if (isAudio) {
+                if (session.maxRawAudioPts90k < 0L || isNewer33Bit(rawPts, session.maxRawAudioPts90k)) {
+                    session.maxRawAudioPts90k = rawPts;
+                }
+                if (session.maxOutAudioPts90k < 0L || isNewer33Bit(outPts, session.maxOutAudioPts90k)) {
+                    session.maxOutAudioPts90k = outPts;
+                }
             }
             if (ptsDtsFlags == 3 && payloadStart + 19 <= TS_PACKET_SIZE && session.ptsOffset90k != 0L) {
                 long rawDts = readPesTs(pkt, payloadStart + 14);
