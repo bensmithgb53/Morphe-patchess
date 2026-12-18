@@ -1,3 +1,9 @@
+## [1.8.9](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.8...v1.8.9) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* avoid premature reload while STATE_BUFFERING is actively filling buffer ([3d3a86a](https://github.com/bensmithgb53/Morphe-patchess/commit/3d3a86afdc2d9af0bb44425f57bee975d6ee4b4b))
+
 ## [1.8.8](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.7...v1.8.8) (2026-12-18)
 
 ### 🐛 Bug Fixes
