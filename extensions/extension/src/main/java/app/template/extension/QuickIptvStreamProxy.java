@@ -29,7 +29,7 @@ final class QuickIptvStreamProxy {
     private static final String TAG = "QuickIptvMorphe";
     private static final String DEFAULT_UA = "QuickIPTVPlayer/1.0";
     private static final int CONNECT_TIMEOUT_MS = 10000;
-    private static final int READ_TIMEOUT_MS = 12000;
+    private static final int READ_TIMEOUT_MS = 5000;
     private static final int TS_PACKET_SIZE = 188;
     private static final int MAX_REDIRECTS = 5;
     private static final int MAX_CONSECUTIVE_RECONNECTS = 5;
