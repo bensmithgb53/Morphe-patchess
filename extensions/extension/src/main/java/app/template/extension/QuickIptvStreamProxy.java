@@ -420,7 +420,7 @@ final class QuickIptvStreamProxy {
     }
 
     private static final long TS_33BIT_MASK = 0x1FFFFFFFFL;
-    private static final long STITCH_GAP_90K = 2880L; // +32ms (1 audio frame) forward on stitch
+    private static final long STITCH_GAP_90K = 36000L; // +400ms forward on stitch to clear multi-frame audio PES durations
 
     private static void writePacket(OutputStream clientOut, byte[] packet) throws ClientDisconnectedException {
         try {
