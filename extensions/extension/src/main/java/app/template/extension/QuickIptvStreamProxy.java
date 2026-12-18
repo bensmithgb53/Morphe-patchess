@@ -229,6 +229,7 @@ final class QuickIptvStreamProxy {
                 lastErrorWasRateLimit = false;
 
                 HttpURLConnection conn = null;
+                session.lastAttemptForwardedBytes = 0L;
                 try {
                     conn = openUpstream(session.originalUrl);
                     session.activeConn = conn;
@@ -255,7 +256,6 @@ final class QuickIptvStreamProxy {
                         session.waitForVideoPusi = true;
                         session.preCalibPackets.clear();
                     }
-                    session.lastAttemptForwardedBytes = 0L;
                     long streamedBytes = pumpTsStream(conn.getInputStream(), clientOut, session);
                     if (streamedBytes >= 65536L) {
                         consecutiveFailures = 0;
