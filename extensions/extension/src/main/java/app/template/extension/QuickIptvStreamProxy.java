@@ -52,6 +52,7 @@ final class QuickIptvStreamProxy {
         volatile HttpURLConnection activeConn;
         long maxOutAudioPts90k = -1L;
         long maxRawAudioPts90k = -1L;
+        long lastAudioStep90k = 2880L; // measured audio PES step (default 32ms)
         long ptsOffset90k = 0L;
         int videoPid = -1;
         int audioPid = -1;
@@ -366,7 +367,7 @@ final class QuickIptvStreamProxy {
                     if (session.needCalibration) {
                         long audioRawPts = findAudioPesPts(packet, session);
                         if (audioRawPts >= 0L) {
-                            session.ptsOffset90k = (session.maxOutAudioPts90k + STITCH_GAP_90K - audioRawPts) & TS_33BIT_MASK;
+                            session.ptsOffset90k = (session.maxOutAudioPts90k + session.lastAudioStep90k - audioRawPts) & TS_33BIT_MASK;
                             session.needCalibration = false;
                             for (int p = 0; p < session.preCalibPackets.size(); p++) {
                                 byte[] queued = session.preCalibPackets.get(p);
@@ -387,7 +388,7 @@ final class QuickIptvStreamProxy {
                             // Fallback if stream has no audio in first 4096 packets: calibrate on first video/PCR PTS
                             long anyPts = findAnyPesPts(packet);
                             if (anyPts >= 0L) {
-                                session.ptsOffset90k = (session.maxOutAudioPts90k + STITCH_GAP_90K - anyPts) & TS_33BIT_MASK;
+                                session.ptsOffset90k = (session.maxOutAudioPts90k + session.lastAudioStep90k - anyPts) & TS_33BIT_MASK;
                             }
                             session.needCalibration = false;
                             for (int p = 0; p < session.preCalibPackets.size(); p++) {
@@ -420,7 +421,6 @@ final class QuickIptvStreamProxy {
     }
 
     private static final long TS_33BIT_MASK = 0x1FFFFFFFFL;
-    private static final long STITCH_GAP_90K = 36000L; // +400ms forward on stitch to clear multi-frame audio PES durations
 
     private static void writePacket(OutputStream clientOut, byte[] packet) throws ClientDisconnectedException {
         try {
@@ -526,7 +526,13 @@ final class QuickIptvStreamProxy {
                 if (session.maxRawAudioPts90k < 0L || isNewer33Bit(rawPts, session.maxRawAudioPts90k)) {
                     session.maxRawAudioPts90k = rawPts;
                 }
-                if (session.maxOutAudioPts90k < 0L || isNewer33Bit(outPts, session.maxOutAudioPts90k)) {
+                if (session.maxOutAudioPts90k < 0L) {
+                    session.maxOutAudioPts90k = outPts;
+                } else if (isNewer33Bit(outPts, session.maxOutAudioPts90k)) {
+                    long step = (outPts - session.maxOutAudioPts90k) & TS_33BIT_MASK;
+                    if (step >= 1800L && step <= 45000L) {
+                        session.lastAudioStep90k = step;
+                    }
                     session.maxOutAudioPts90k = outPts;
                 }
             }
