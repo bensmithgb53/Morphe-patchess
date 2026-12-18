@@ -1,3 +1,9 @@
+## [1.8.14](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.13...v1.8.14) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* reset lastAttemptForwardedBytes before openUpstream so 407 errors trigger backoff ([8ffaf6f](https://github.com/bensmithgb53/Morphe-patchess/commit/8ffaf6f7bf435695c012b3f23abac1dc5d915a84))
+
 ## [1.8.13](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.12...v1.8.13) (2026-12-18)
 
 ### 🐛 Bug Fixes
