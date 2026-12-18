@@ -1,3 +1,9 @@
+## [1.8.10](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.9...v1.8.10) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* calibrate stitch PTS gap dynamically using measured audio PES step ([d47eb7b](https://github.com/bensmithgb53/Morphe-patchess/commit/d47eb7befb4c4f5b530b2d75760359b068c6f832))
+
 ## [1.8.9](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.8...v1.8.9) (2026-12-18)
 
 ### 🐛 Bug Fixes
