@@ -1,3 +1,9 @@
+## [1.8.11](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.10...v1.8.11) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* back off cleanly on 407 rate-limits and cancel pending reconnect on playback resume ([cb7ad35](https://github.com/bensmithgb53/Morphe-patchess/commit/cb7ad350f93a3e141e9a36be4beba5b376ec9138))
+
 ## [1.8.10](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.9...v1.8.10) (2026-12-18)
 
 ### 🐛 Bug Fixes
