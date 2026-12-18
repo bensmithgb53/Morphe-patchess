@@ -207,10 +207,13 @@ final class QuickIptvStreamProxy {
 
             boolean headersSent = false;
             int consecutiveFailures = 0;
+            boolean lastErrorWasRateLimit = false;
 
             while (!session.cancelled && consecutiveFailures <= MAX_CONSECUTIVE_RECONNECTS) {
                 if (consecutiveFailures > 0) {
-                    long delay = RECONNECT_DELAYS_MS[Math.min(consecutiveFailures - 1, RECONNECT_DELAYS_MS.length - 1)];
+                    long delay = lastErrorWasRateLimit
+                        ? Math.min(5000L, 1500L * consecutiveFailures)
+                        : RECONNECT_DELAYS_MS[Math.min(consecutiveFailures - 1, RECONNECT_DELAYS_MS.length - 1)];
                     if (delay > 0L) {
                         try {
                             Thread.sleep(delay);
@@ -222,6 +225,7 @@ final class QuickIptvStreamProxy {
                         break;
                     }
                 }
+                lastErrorWasRateLimit = false;
 
                 HttpURLConnection conn = null;
                 try {
@@ -266,8 +270,13 @@ final class QuickIptvStreamProxy {
                         break;
                     }
                     consecutiveFailures++;
-                    Log.w(TAG, "Proxy upstream error (" + consecutiveFailures + "/" + MAX_CONSECUTIVE_RECONNECTS + "): " + t.getMessage());
-                    if (!headersSent && consecutiveFailures > 1) {
+                    String errMsg = t.getMessage();
+                    lastErrorWasRateLimit = errMsg != null && (errMsg.contains("407")
+                        || errMsg.contains("HTTP_PROXY_AUTH")
+                        || errMsg.contains("429")
+                        || errMsg.contains("503"));
+                    Log.w(TAG, "Proxy upstream error (" + consecutiveFailures + "/" + MAX_CONSECUTIVE_RECONNECTS + "): " + errMsg);
+                    if (!headersSent && consecutiveFailures > 2) {
                         writeErrorAndClose(clientOut, "502 Bad Gateway");
                         break;
                     }
@@ -629,7 +638,7 @@ final class QuickIptvStreamProxy {
             conn.setReadTimeout(READ_TIMEOUT_MS);
             conn.setRequestProperty("User-Agent", ua);
             conn.setRequestProperty("Accept-Encoding", "identity");
-            conn.setRequestProperty("Connection", "keep-alive");
+            conn.setRequestProperty("Connection", "close");
             if (cookie != null && !cookie.isEmpty()) {
                 conn.setRequestProperty("Cookie", cookie);
             }

@@ -343,6 +343,13 @@ public final class QuickIptvPlaybackResilience {
                 state.userPaused = false;
                 state.hasStartedPlayback = true;
                 state.stallTicks = 0;
+                if (state.reconnectScheduled) {
+                    state.reconnectScheduled = false;
+                    if (state.reconnectRunnable != null) {
+                        MAIN_HANDLER.removeCallbacks(state.reconnectRunnable);
+                    }
+                    Log.i(TAG, "Playback resumed -> cancelled pending reconnect");
+                }
                 if (state.reconnectAttempts > 0) {
                     if (state.stableResetRunnable == null) {
                         state.stableResetRunnable = new Runnable() {
