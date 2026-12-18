@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-18T09:29:47",
-  "description": "## [1.8.13](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.12...v1.8.13) (2026-12-18)\n\n### 🐛 Bug Fixes\n\n* reset proxy failure counter when data was streamed before read timeout ([4a31019](https://github.com/bensmithgb53/Morphe-patchess/commit/4a31019ed48ad40e8983c528e8be893df4268d09))",
-  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.8.13/patches-1.8.13.mpp",
+  "created_at": "2026-12-18T10:06:40",
+  "description": "## [1.8.14](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.13...v1.8.14) (2026-12-18)\n\n### 🐛 Bug Fixes\n\n* reset lastAttemptForwardedBytes before openUpstream so 407 errors trigger backoff ([8ffaf6f](https://github.com/bensmithgb53/Morphe-patchess/commit/8ffaf6f7bf435695c012b3f23abac1dc5d915a84))",
+  "download_url": "https://github.com/bensmithgb53/Morphe-patchess/releases/download/v1.8.14/patches-1.8.14.mpp",
   "signature_download_url": "",
-  "version": "1.8.13"
+  "version": "1.8.14"
 }
