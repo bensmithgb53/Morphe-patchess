@@ -1,3 +1,9 @@
+## [1.8.13](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.12...v1.8.13) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* reset proxy failure counter when data was streamed before read timeout ([4a31019](https://github.com/bensmithgb53/Morphe-patchess/commit/4a31019ed48ad40e8983c528e8be893df4268d09))
+
 ## [1.8.12](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.11...v1.8.12) (2026-12-18)
 
 ### 🐛 Bug Fixes
