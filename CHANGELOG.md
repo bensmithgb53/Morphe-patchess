@@ -1,3 +1,9 @@
+## [1.8.8](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.7...v1.8.8) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* raise stitch PTS gap to 400ms to prevent multi-frame audio discontinuity ([df0fc81](https://github.com/bensmithgb53/Morphe-patchess/commit/df0fc81a52913ed997f70b9f521269f9e736288b))
+
 ## [1.8.7](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.6...v1.8.7) (2026-12-17)
 
 ### 🐛 Bug Fixes
