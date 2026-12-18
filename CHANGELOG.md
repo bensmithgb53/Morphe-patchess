@@ -1,3 +1,9 @@
+## [1.8.12](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.11...v1.8.12) (2026-12-18)
+
+### 🐛 Bug Fixes
+
+* lower proxy read timeout to 5s so stalls stitch before 10s watchdog ([00c5433](https://github.com/bensmithgb53/Morphe-patchess/commit/00c543348e1eeb80acd1c7fe853409da7c581016))
+
 ## [1.8.11](https://github.com/bensmithgb53/Morphe-patchess/compare/v1.8.10...v1.8.11) (2026-12-18)
 
 ### 🐛 Bug Fixes
