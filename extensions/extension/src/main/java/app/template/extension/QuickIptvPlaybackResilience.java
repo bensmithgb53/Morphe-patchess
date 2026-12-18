@@ -27,7 +27,8 @@ public final class QuickIptvPlaybackResilience {
     private static final String DEFAULT_USER_AGENT = "QuickIPTVPlayer/1.0";
 
     private static final long WATCHDOG_INTERVAL_MS = 2000L;
-    private static final int STALL_TICKS_THRESHOLD = 2; // 4s (2 ticks) without playback position advancing
+    private static final int STALL_TICKS_THRESHOLD = 2; // 4s (2 ticks) without playback position advancing in STATE_READY
+    private static final int BUFFERING_STALL_TICKS_THRESHOLD = 5; // 10s (5 ticks) without position or buffer advancing in STATE_BUFFERING
     private static final long STABLE_PLAYBACK_RESET_MS = 10000L;
     private static final long MIN_RECONNECT_GAP_MS = 2500L;
     private static final int MAX_RECONNECT_ATTEMPTS = 4;
@@ -524,15 +525,18 @@ public final class QuickIptvPlaybackResilience {
         long pos = getCurrentPosition(c33Obj);
         long bufPos = getBufferedPosition(c33Obj);
         boolean triggerReconnect = false;
+        int threshold = (pbState == STATE_BUFFERING) ? BUFFERING_STALL_TICKS_THRESHOLD : STALL_TICKS_THRESHOLD;
 
         synchronized (LOCK) {
-            if (state.lastPosMs >= 0L && pos <= state.lastPosMs) {
+            boolean posStalled = state.lastPosMs >= 0L && pos <= state.lastPosMs;
+            boolean bufAdvancing = (pbState == STATE_BUFFERING) && state.lastBufPosMs >= 0L && bufPos > state.lastBufPosMs;
+            if (posStalled && !bufAdvancing) {
                 state.stallTicks++;
                 state.wasFrozen = true;
                 if (state.stableResetRunnable != null) {
                     MAIN_HANDLER.removeCallbacks(state.stableResetRunnable);
                 }
-                if (state.stallTicks >= STALL_TICKS_THRESHOLD) {
+                if (state.stallTicks >= threshold) {
                     triggerReconnect = true;
                     state.stallTicks = 0;
                 }
@@ -548,7 +552,7 @@ public final class QuickIptvPlaybackResilience {
         }
 
         if (triggerReconnect) {
-            scheduleReconnect(state, "playback position stalled for " + (STALL_TICKS_THRESHOLD * WATCHDOG_INTERVAL_MS) + "ms (state=" + pbState + ")");
+            scheduleReconnect(state, "playback position stalled for " + (threshold * WATCHDOG_INTERVAL_MS) + "ms (state=" + pbState + ")");
             return;
         }
 
