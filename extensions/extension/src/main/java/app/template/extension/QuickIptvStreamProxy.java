@@ -58,6 +58,7 @@ final class QuickIptvStreamProxy {
         int audioPid = -1;
         boolean skipOverlap = false;
         int skipOverlapPackets = 0;
+        long lastAttemptForwardedBytes = 0L;
         boolean needCalibration = false;
         boolean waitForVideoPusi = false;
         final List<byte[]> preCalibPackets = new ArrayList<>();
@@ -254,6 +255,7 @@ final class QuickIptvStreamProxy {
                         session.waitForVideoPusi = true;
                         session.preCalibPackets.clear();
                     }
+                    session.lastAttemptForwardedBytes = 0L;
                     long streamedBytes = pumpTsStream(conn.getInputStream(), clientOut, session);
                     if (streamedBytes >= 65536L) {
                         consecutiveFailures = 0;
@@ -269,16 +271,22 @@ final class QuickIptvStreamProxy {
                     if (session.cancelled) {
                         break;
                     }
-                    consecutiveFailures++;
                     String errMsg = t.getMessage();
-                    lastErrorWasRateLimit = errMsg != null && (errMsg.contains("407")
-                        || errMsg.contains("HTTP_PROXY_AUTH")
-                        || errMsg.contains("429")
-                        || errMsg.contains("503"));
-                    Log.w(TAG, "Proxy upstream error (" + consecutiveFailures + "/" + MAX_CONSECUTIVE_RECONNECTS + "): " + errMsg);
-                    if (!headersSent && consecutiveFailures > 2) {
-                        writeErrorAndClose(clientOut, "502 Bad Gateway");
-                        break;
+                    if (session.lastAttemptForwardedBytes >= 65536L) {
+                        consecutiveFailures = 0;
+                        lastErrorWasRateLimit = false;
+                        Log.w(TAG, "Proxy upstream stalled after " + session.lastAttemptForwardedBytes + "B (" + errMsg + ") -> seamless stitch #1");
+                    } else {
+                        consecutiveFailures++;
+                        lastErrorWasRateLimit = errMsg != null && (errMsg.contains("407")
+                            || errMsg.contains("HTTP_PROXY_AUTH")
+                            || errMsg.contains("429")
+                            || errMsg.contains("503"));
+                        Log.w(TAG, "Proxy upstream error (" + consecutiveFailures + "/" + MAX_CONSECUTIVE_RECONNECTS + "): " + errMsg);
+                        if (!headersSent && consecutiveFailures > 2) {
+                            writeErrorAndClose(clientOut, "502 Bad Gateway");
+                            break;
+                        }
                     }
                 } finally {
                     session.activeConn = null;
@@ -384,6 +392,7 @@ final class QuickIptvStreamProxy {
                                     rewriteTsTimestamps(queued, session);
                                     writePacket(clientOut, queued);
                                     totalForwarded += TS_PACKET_SIZE;
+                                    session.lastAttemptForwardedBytes = totalForwarded;
                                 }
                             }
                             session.preCalibPackets.clear();
@@ -406,6 +415,7 @@ final class QuickIptvStreamProxy {
                                     rewriteTsTimestamps(queued, session);
                                     writePacket(clientOut, queued);
                                     totalForwarded += TS_PACKET_SIZE;
+                                    session.lastAttemptForwardedBytes = totalForwarded;
                                 }
                             }
                             session.preCalibPackets.clear();
@@ -415,6 +425,7 @@ final class QuickIptvStreamProxy {
                         rewriteTsTimestamps(packet, session);
                         writePacket(clientOut, packet);
                         totalForwarded += TS_PACKET_SIZE;
+                        session.lastAttemptForwardedBytes = totalForwarded;
                     }
                     packetFill = 0;
                 }
